@@ -462,34 +462,35 @@ void oc_report_write_human(FILE *out, const oc_scan_result *res) {
 static char *llm_minify(const char *text, oc_strbuf *raw_acc, oc_strbuf *min_acc) {
     const char *src = text ? text : "";
     char *min = odk_minify(src);
-    if (!min)
-        min = (char *)""; /* allocation failure: passthrough, no crash */
     /* Flatten: odk_minify compresses paragraphs and may keep newlines. */
-    size_t n = strlen(min);
+    size_t n = min ? strlen(min) : 0;
     char *flat = (char *)malloc(n + 1);
     if (flat) {
-        size_t w = 0;
-        for (size_t i = 0; i < n; i++) {
-            char c = (min[i] == '\n' || min[i] == '\r' || min[i] == '\t') ? ' ' : min[i];
-            if (c == ' ' && (w == 0 || flat[w - 1] == ' '))
-                continue; /* collapse runs of whitespace */
-            flat[w++] = c;
+        if (min) {
+            size_t w = 0;
+            for (size_t i = 0; i < n; i++) {
+                char c = (min[i] == '\n' || min[i] == '\r' || min[i] == '\t') ? ' ' : min[i];
+                if (c == ' ' && (w == 0 || flat[w - 1] == ' '))
+                    continue; /* collapse runs of whitespace */
+                flat[w++] = c;
+            }
+            while (w > 0 && flat[w - 1] == ' ')
+                w--; /* no trailing blank before the next pipe */
+            flat[w] = '\0';
+        } else {
+            flat[0] = '\0'; /* minify failed: empty passthrough */
         }
-        while (w > 0 && flat[w - 1] == ' ')
-            w--; /* no trailing blank before the next pipe */
-        flat[w] = '\0';
-    } else {
+    } else if (min) {
         flat = min; /* OOM: keep the minified text as-is */
         min = NULL; /* ownership moved; do not double-free */
     }
-    if (min && min != (char *)"")
-        free(min);
+    free(min);
     if (raw_acc->len)
         oc_strbuf_appendc(raw_acc, '\n');
     oc_strbuf_appends(raw_acc, src);
     if (min_acc->len)
         oc_strbuf_appendc(min_acc, '\n');
-    oc_strbuf_appends(min_acc, flat);
+    oc_strbuf_appends(min_acc, flat ? flat : "");
     return flat;
 }
 
@@ -518,7 +519,8 @@ void oc_report_write_llm(FILE *out, const oc_scan_result *res) {
         const oc_finding *f = &findings->items[i];
         char *min = llm_minify(f->message, &raw_acc, &min_acc);
         fprintf(out, "- %s|%s|%s:%zu:%zu|%s|%s|%s\n", f->rule_id, oc_severity_str(f->severity),
-                f->file, f->line, f->col, f->symbol ? f->symbol : "-", min, f->fingerprint);
+                f->file, f->line, f->col, f->symbol ? f->symbol : "-", min ? min : "",
+                f->fingerprint);
         free(min); /* llm_minify owns the flattened copy */
         if (f->triaged) {
             fprintf(out, "  rank=%d confidence=%.4f brain_rank=%d brain_bonus=%.4f\n",

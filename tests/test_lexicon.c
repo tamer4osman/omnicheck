@@ -147,7 +147,9 @@ int main(void) {
                  "'%s' check '%s' --packs-dir '%s/packs' --triage-embedded "
                  "--triage-lexicon '%s' > '%s' 2>/dev/null",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, lex, p_ok2);
-        system(cmd);
+        int rc2 = system(cmd);
+        check(WIFEXITED(rc2) && (WEXITSTATUS(rc2) == 0 || WEXITSTATUS(rc2) == 1),
+              "second lexicon scan completes");
         size_t a = 0, b = 0;
         char *x1 = read_file(p_ok, &a);
         char *x2 = read_file(p_ok2, &b);

@@ -89,7 +89,9 @@ static void run_scan_to(const char *flags, const char *out_path, const char *bra
              "> '%s' 2>/dev/null",
              brain_file_env ? brain_file_env : "/nonexistent/none.json", OC_OC_BIN,
              OC_TRIAGE_CORPUS, OC_REPO_ROOT, flags, out_path);
-    system(cmd);
+    int rc = system(cmd);
+    check(WIFEXITED(rc) && (WEXITSTATUS(rc) == 0 || WEXITSTATUS(rc) == 1),
+          "brain scan completes with a report");
 }
 
 static char *read_file(const char *path, size_t *len) {

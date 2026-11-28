@@ -45,19 +45,6 @@ static int run_diff(const char *extra, const char *b, const char *c, const char 
     return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
 
-static void write_report(const char *path, const char *findings_json) {
-    FILE *f = fopen(path, "wb");
-    if (!f) {
-        check(0, "report fixture writable");
-        return;
-    }
-    fprintf(f,
-            "{\"meta\":{\"tool\":\"omnicheck\",\"version\":\"0.3.0\","
-            "\"schema\":\"omnicheck.report/v0\"},\"findings\":[%s]}\n",
-            findings_json);
-    fclose(f);
-}
-
 static void write_finding(FILE *f, const char *fp, const char *rule, const char *file, long line,
                           const char *msg, int first) {
     fprintf(f,

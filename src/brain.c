@@ -200,6 +200,7 @@ static long long brain_epoch(const odk_brain *brain) {
 
 oc_code oc_brain_adjust_findings(oc_finding_vec *v, oc_brain_outcome *out, oc_status *st) {
     (void)v;
+    (void)st;
     memset(out, 0, sizeof(*out));
     out->requested = 1;
     out->epoch = -1;
@@ -1026,9 +1027,9 @@ oc_code oc_brain_cmd_discard(const char *file, long index, FILE *out, oc_status 
     if (entries_json) {
         oc_arena a;
         oc_arena_init(&a);
-        oc_status st;
-        oc_status_clear(&st);
-        oc_json *root = oc_json_parse(&a, entries_json, strlen(entries_json), &st);
+        oc_status parse_st;
+        oc_status_clear(&parse_st);
+        oc_json *root = oc_json_parse(&a, entries_json, strlen(entries_json), &parse_st);
         if (root && root->type == OC_JSON_OBJ) {
             const oc_json *me = oc_json_get(root, "memory_entries");
             if (me && me->type == OC_JSON_NUM)

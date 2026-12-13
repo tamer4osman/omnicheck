@@ -837,6 +837,7 @@ static void spine_suppress_emit(FILE *out, const char *our_id, const char *path,
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, path);
     fprintf(out, "%s,\"fingerprint\":", w.buf.data ? w.buf.data : "null");
+    oc_jsonw_destroy(&w);
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, fingerprint);
     fprintf(out, "%s,\"saved\":true}\n", w.buf.data ? w.buf.data : "null");
@@ -1182,6 +1183,7 @@ oc_code oc_spine_cmd_replay_all(const char *file, FILE *out, int *verdict_out, o
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, path);
     fprintf(out, "%s,\"sha256\":", w.buf.data ? w.buf.data : "null");
+    oc_jsonw_destroy(&w);
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, verify.sha256);
     fprintf(out,

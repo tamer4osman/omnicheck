@@ -306,10 +306,11 @@ static oc_code rd_semantic_scores(const rd_entry *ec, size_t nc, long **out_rank
     oc_status_clear(&pst);
     oc_json *root = oc_json_parse(&a, resp, resp_len, &pst);
     free(resp);
-    if (root && root->type == OC_JSON_OBJ)
+    int valid = (root && root->type == OC_JSON_OBJ);
+    if (valid)
         rd_score_apply(ec, nc, oc_json_get(root, "ranks"), rank, conf);
     oc_arena_destroy(&a);
-    if (!root || root->type != OC_JSON_OBJ) {
+    if (!valid) {
         free(rank);
         free(conf);
         oc_status_set(st, OC_ERR_INTERNAL, "advisory rank response was not valid JSON");

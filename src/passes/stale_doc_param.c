@@ -202,7 +202,12 @@ static int oc020_process_tag(const oc_pass_ctx *ctx, oc_status *st, const syn_do
         oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
         return 0;
     }
-    syn_loc at = {h.line, h.col, h.line, h.text};
+    char *sym = oc_arena_strdup(ctx->arena, h.text);
+    if (!sym) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
+        return 0;
+    }
+    syn_loc at = {h.line, h.col, h.line, sym};
     if (!syn_finding_at(ctx, st, "OC020", "stale-doc-param", OC_SEV_WARN, &at, msg))
         return 0;
     return 1;

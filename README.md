@@ -162,14 +162,16 @@ verdict, its designed contract).
 
 Prerequisites: CMake ≥ 3.16 and a C11 compiler (`python3` only for the
 acceptance scripts). Everything ships in-repo — **a fresh clone builds
-offline**. The full matrix is verified with gcc 14.2 and clang 19.1.7.
+offline**. The full matrix was verified with gcc 14.2 and clang 19.1.7;
+the SPRINT-32 tree re-proves the default cell with gcc 15.2 (`-Werror`,
+51/51 ctest), and CI re-runs the whole matrix on every push.
 
 ```sh
 git clone <this-repo> omnicheck && cd omnicheck
 ./scripts/vendor.sh                 # verify third_party integrity (VENDOR.sha256 manifests)
-cmake --preset default              # Release, -Werror
+cmake --preset default              # Release (CI adds -DOC_WERROR=ON for the gate)
 cmake --build --preset default -j   # builds liboc, oc, oc-omnidecide-provider, oc-omnidecide-explain
-ctest --preset default              # the full suite: 38 tests per cell
+ctest --preset default              # the full suite: 51 tests per cell
 ```
 
 The sanitize preset runs every test under ASan+UBSan+LSan with leak detection:
@@ -342,42 +344,42 @@ in [The external boundary](#the-external-boundary).
 
 | Component | Files | Lines of code |
 | --- | ---: | ---: |
-| `src/` implementation (excl. passes) | 49 | 37,492 |
-| `src/passes/` built-in rules (41) | 41 | 4,762 |
+| `src/` implementation (excl. passes) | 49 | 37,496 |
+| `src/passes/` built-in rules (41) | 41 | 4,791 |
 | `include/oc/` public C11 API | 40 | 3,425 |
 | `tools/` provider, auditor, mock | 4 | 1,076 |
-| `tests/` suites (fixtures excluded) | 49 | 21,687 |
+| `tests/` suites (fixtures excluded) | 49 | 21,688 |
 | `scripts/` acceptance + packaging + screenshot pipeline | 48 | 15,832 |
 | `packs/` declarative language packs (15) | 15 | 815 |
 | `templates/` CI gate templates | 3 | 194 |
-| **Total first-party** | **249** | **85,283** |
+| **Total first-party** | **249** | **85,317** |
 
 ```mermaid
-pie title OmniCheck first-party code distribution (85,283 LOC)
-    "src implementation" : 37492
+pie title OmniCheck first-party code distribution (85,317 LOC)
+    "src implementation" : 37496
     "public API headers" : 3425
-    "analysis passes (41 rules)" : 4762
+    "analysis passes (41 rules)" : 4791
     "tools: provider, auditor, mock" : 1076
-    "test suites" : 21588
-    "acceptance + packaging scripts" : 15825
-    "declarative language packs" : 800
+    "test suites" : 21688
+    "acceptance + packaging scripts" : 15832
+    "declarative language packs" : 815
     "CI gate templates" : 194
 ```
 
 Headline counts:
 
-- **41 analysis rules** (OC001–OC041), **14 CLI commands**, **8 published
+- **41 analysis rules** (OC001–OC041), **15 CLI commands**, **14 published
   `omnicheck.*` JSON schemas** (`report/v0`, `pack/v0`, `compat_report/v1`,
   `mutation_report/v0`, `mutation_cache/v0`, `osv_snapshot/v0`,
-  `reportdiff/v0`, `spine/v0`) plus the SPRINT-28 decision-tier documents
-  (`roadmap/v0`, `churn/v0`, `evidence/v0`, the `spine.suppress/replayall`
-  receipts and the `brain.*` store documents)
+  `reportdiff/v0`, `spine/v0`, `roadmap/v0`, `churn/v0`, `evidence/v0`,
+  `config/v0`, `baseline/v0`, `rulecard/v0`) plus the SPRINT-28
+  `spine.suppress/replayall` receipts and the `brain.*` store documents
 - **15 languages** registered across **14 vendored grammar trees** (the
   TypeScript repo ships the `typescript` and `tsx` grammars from one source
   tree): JavaScript, TypeScript, TSX, Python, Go, Java, C#, Rust, Ruby, PHP,
   C, C++, Kotlin, Swift, Scala — **every pack enables the full OC001–OC011
   set** (contracts in `docs/LANGUAGES.md`)
-- **38 ctest entries per build cell**, 4 cells (gcc 14.2 / clang 19.1.7 ×
+- **51 ctest entries per build cell**, 4 cells (gcc 14.2 / clang 19.1.7 ×
   Release / ASan+UBSan+LSan); the vendored OmniDecide kernel's own suites add
   **583 in-repo checks** per cell
 - **10,000-file determinism corpus**: generated-corpus digest
@@ -446,7 +448,7 @@ flowchart TD
     PARSER --> GRAPH["unified graph<br/>file / function / class / variable nodes<br/>imports edges, comment docs, complexity"]
     GRAPH --> RESOLVE["import resolution<br/>JS family: relative + tsconfig paths (v2/v3)<br/>per-language family: v1-go … v1-scala"]
     RESOLVE --> CTX["analysis context<br/>coverage, surface, duplication index"]
-    CTX --> PASSES["analysis passes OC001-OC036<br/>pure, intent-blind, deterministic"]
+    CTX --> PASSES["analysis passes OC001-OC041<br/>pure, intent-blind, deterministic"]
     PASSES --> TRIAGE{"--triage and<br/>OC_OMNIDECIDE_BIN set?"}
     TRIAGE -->|"yes: one JSON line in, one out"| OD["OmniDecide sidecar<br/>rank-only, fail-open, budgeted"]
     TRIAGE -->|"no (default)"| SORT
@@ -473,7 +475,7 @@ OmniDecide-C kernel shown as external boundaries):
 ```mermaid
 graph LR
     subgraph CLI["oc binary - src/cli"]
-        CMD["command dispatch<br/>check, graph, packs,<br/>lsp, mcp, compat, mutate"]
+        CMD["command dispatch<br/>check, graph, packs, brain,<br/>lsp, mcp, compat, mutate,<br/>diff, pin, baseline, suppress,<br/>explain, init, gate"]
     end
     CMD --> SCAN["scan.c<br/>the shared pipeline"]
     CMD --> LSP["lsp.c<br/>LSP 3.17 over stdio"]
@@ -484,7 +486,7 @@ graph LR
     SCAN --> PARSER["parser.c / parser_ts.c<br/>backend seam"]
     PARSER --> TS[("tree-sitter runtime<br/>14 grammar trees<br/>15 languages (vendored)")]
     SCAN --> GRAPHM["graph.c<br/>nodes, edges, docs"]
-    SCAN --> PASSM["pass.c + passes/*.c<br/>OC001-OC036"]
+    SCAN --> PASSM["pass.c + passes/*.c<br/>OC001-OC041"]
     SCAN --> TRIAGE["triage.c<br/>sidecar client + guardrails"]
     SCAN --> SUPPLY["supply.c<br/>OSV snapshot, secrets"]
     SCAN --> REPORT["report.c<br/>JSON + human writers"]
@@ -695,14 +697,14 @@ flowchart LR
         P2["grammar: python"]
         P3["extensions: .py"]
         P4["entry_points: globs + shebang"]
-        P5["enabled_passes: OC001..OC036"]
+        P5["enabled_passes: 34 of OC001..OC041"]
     end
     subgraph GRAM["vendored grammar"]
         G1["tree-sitter-python<br/>pinned ref"]
     end
     P2 --> G1
     PACK --> DESC["one descriptor entry in parser_ts.c<br/>language fn + comment/import queries<br/>+ complexity kind table"]
-    DESC --> REG["registered language<br/>all 11 passes immediately apply"]
+    DESC --> REG["registered language<br/>the 11 core passes (OC001-OC011) apply immediately"]
 ```
 
 Import resolution is shared by all packs through one context
@@ -928,6 +930,10 @@ committed evidence). The M5 determinism audit re-proven at the SPRINT-24 tree:
 ONE report digest across all cells, worst Release wall **14.6 s** vs the 90 s
 budget (`docs/evidence/m5_gate_verdict.json`).
 
+At the SPRINT-32 tree (2026-12-13) the default cell re-proves **51/51**
+with gcc 15.2 (Release, `-Werror`, zero warnings); CI re-runs the full
+matrix — ubuntu gcc/clang, macOS clang, ASan+UBSan+LSan — on every push.
+
 ### Gate-day dogfood chain
 
 Each milestone gate's OWN pre-condition chain was executed through the
@@ -972,12 +978,13 @@ Exit codes stay in {0, 1, 2}; every exit 2 names its parse errors.
 The kernel's own suites run unmodified from the vendored root:
 `odk_smoke_test` (373 checks) + `odk_spine_test` (210 checks) = **583 checks
 green in-repo**, clean under ASan+UBSan+LSan; `test_triage_real` drives the
-real provider when `OMNICHECK_TRIAGE_PROVIDER` is set. **SPRINT-26 close:
+real provider end-to-end in every build cell when `OMNICHECK_TRIAGE_PROVIDER`
+is set. **SPRINT-26 close:
 the self-check gate is wired into CI (job `self-scan`) and GREEN -- the
 tool scans its own `src include` tree with ZERO errors, ZERO warnings and
-ZERO parse errors** (46 info findings remain, the triage candidates;
-`--fail-on` defaults to warn). The full record: `docs/SPRINT-26.md`.
-real provider end-to-end in every build cell.
+ZERO parse errors** (46 info findings at the SPRINT-26 close, 82 at the
+SPRINT-32 tree — all triage candidates; `--fail-on` defaults to warn).
+The full record: `docs/SPRINT-26.md`.
 
 ---
 
@@ -1000,7 +1007,7 @@ are fixed in this tree, and every fix preserves the project contract:
 
 ### Verification evidence
 
-* `ctest`: **39/39 pass** on the Release preset -- zero regressions.
+* `ctest`: **51/51 pass** on the Release preset -- zero regressions.
 * The adversarial fixtures from the assessment (30,000-dep `package.json`,
   47-byte Go coverprofile bomb, 200,000-deep nested calls, 20,000-deep arrow
   chains, 100,000-deep Rust use-tree, SIGKILL + SIGINT during mutate) all
@@ -1062,7 +1069,7 @@ human-owned by design).
 | `src/` | implementation; `src/passes/` built-in rules; `src/cli/` the `oc` binary |
 | `packs/` | declarative language packs (`pack.json` per language) |
 | `third_party/` | vendored tree-sitter runtime + grammars (re-provisioned by `scripts/vendor.sh`); the OmniDecide-C kernel (`omnidecide/`, committed and integrity-pinned) |
-| `tests/` | unit + integration suites (36 suites + 2 vendored kernel suites = 38 ctest entries), fuzz corpus, fixtures |
+| `tests/` | unit + integration suites (49 suites + 2 vendored kernel suites = 51 ctest entries), fuzz corpus, fixtures |
 | `scripts/` | vendoring, packaging, snapshots, acceptance gates, determinism audit, docs audit, screenshot pipeline |
 | `templates/` | CI gate templates (composite GitHub Action + workflow) |
 | `examples/` | intentionally smelly demo code for the demo report |

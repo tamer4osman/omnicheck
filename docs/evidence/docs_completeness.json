@@ -675,7 +675,7 @@
    },
    "passes": {
     "files": 41,
-    "lines": 4762
+    "lines": 4791
    },
    "scripts": {
     "files": 48,
@@ -683,7 +683,7 @@
    },
    "src_impl": {
     "files": 49,
-    "lines": 37492
+    "lines": 37496
    },
    "templates": {
     "files": 3,
@@ -691,7 +691,7 @@
    },
    "tests": {
     "files": 49,
-    "lines": 21687
+    "lines": 21688
    },
    "tools": {
     "files": 4,
@@ -700,7 +700,7 @@
   },
   "total": {
    "files": 249,
-   "lines": 85283
+   "lines": 85317
   }
  },
  "schema": "omnicheck.evidence/v0"

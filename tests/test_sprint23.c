@@ -801,7 +801,7 @@ static void unit_sw_pack_shape(void) {
         CHECK(STR_EQ(sw->grammar, "swift"));
         CHECK(sw->n_extensions == 1);
         CHECK(STR_EQ(sw->extensions[0], ".swift"));
-        CHECK(sw->n_passes == 11); /* the ninth full-scope pack */
+        CHECK(sw->n_passes == 34); /* sprint-32 W2: +OC041 rides the swift pack too */
         CHECK(STR_EQ(sw->passes[0], "OC001"));
         CHECK(STR_EQ(sw->passes[10], "OC011"));
         CHECK(sw->n_entry_points == 0); /* EMPTY by design */

@@ -196,9 +196,16 @@ static void test_manifests(void) {
     CHECK(pkg && req && pyproject);
     CHECK(pkg->eco == OC_ECO_NPM);
     CHECK(pkg->license == NULL); /* seeded: licence missing */
-    CHECK(pkg->n_deps == 2);     /* range specifiers are never stored */
+    CHECK_STR_EQ(pkg->project_name, "seeded-supply-fixture"); /* OC013 self-exemption */
+    /* SPRINT-27 declared-name widening: the ^0.4.2 range lands as an
+     * unpinned row (version NULL) -- OC009 keeps its exact-pin filter,
+     * OC012/13 match on names. */
+    CHECK(pkg->n_deps == 3);
     CHECK_STR_EQ(pkg->deps[0].name, "left-pad");
     CHECK_STR_EQ(pkg->deps[0].version, "1.3.0");
+    CHECK(pkg->deps[0].pinned == 1);
+    CHECK_STR_EQ(pkg->deps[2].name, "rng.js");
+    CHECK(pkg->deps[2].version == NULL && pkg->deps[2].pinned == 0);
 
     CHECK(req->n_deps == 3);
     CHECK_STR_EQ(req->deps[0].name, "requests");
@@ -223,6 +230,15 @@ static void test_secrets(void) {
                       "const s = \"xoxb-123456789012-abc\";\n"                    /* Slack */
                       "password = \"hunter2-but-longer\";\n"                      /* generic */
                       "clean = 1;\n"
+                      /* SPRINT-26 FP regressions: the scanner must never
+                       * flag the needle ALONE. These three lines are the
+                       * self-scan poison (a prose mention and the scanner's
+                       * own pattern-table rows); each one used to produce a
+                       * false-positive error because the PEM and Slack
+                       * shapes had no charset and no min-payload guard. */
+                      "// the xox token prefix in prose is never a token\n"
+                      "{\"xox\", 3, 10, -1, NULL, 0, \"Slack\"},\n"
+                      "{\"-----BEGIN \", 11, 0, -1, NULL, 0, \"PEM\"},\n"
                       /* Regression (found on the pinned eslint corpus): an
                        * UNTERMINATED opening quote must not manufacture a literal out
                        * of the rest of the line. "token's" + a long tail used to be

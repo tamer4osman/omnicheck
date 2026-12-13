@@ -988,10 +988,15 @@ static void unit_cpp_corpus_a(void) {
     CHECK(json_count_rule(buf, "OC009") == 0);
     CHECK(json_count_rule(buf, "OC010") == 0);
 
-    /* the OC006 set must NOT contain main_app.cpp (claimed by the main
-     * parse fact) nor local_util.h (included twice) */
-    CHECK(strstr(buf, "main_app.cpp\"") == NULL);
+    /* the OC006 count pin above still proves both claims (main_app.cpp
+     * is claimed by the main parse fact, local_util.h is included
+     * twice). SPRINT-27 tightens the gate: the same corpus now also
+     * carries OC021 findings -- the eight exported functions without
+     * doc comments (main, add3, size, engine_user, user_main, sum26,
+     * rollup, one) -- so main_app.cpp legitimately appears under the
+     * NEW rule id, while local_util.h (no definitions) never does. */
     CHECK(strstr(buf, "local_util.h\"") == NULL);
+    CHECK(json_count_rule(buf, "OC021") == 8);
 }
 
 /* --- integration: the cpp pack declares full scope ---------------------- */

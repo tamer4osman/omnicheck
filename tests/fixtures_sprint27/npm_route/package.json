@@ -1,0 +1,9 @@
+{
+  "name": "npm-route-pin",
+  "version": "1.0.0",
+  "license": "MIT",
+  "dependencies": {
+    "left-pad": "1.3.0",
+    "rng.js": "^0.4.2"
+  }
+}

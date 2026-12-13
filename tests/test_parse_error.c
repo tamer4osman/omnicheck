@@ -118,6 +118,95 @@ static void unit_parse_diagnostics(void) {
     oc_arena_destroy(&a);
 }
 
+
+/* -------- unit: C linkage-specification normalization (SPRINT-26) -------
+ * Conventional C++-interop headers must parse CLEAN under the c grammar:
+ * the `extern "C"` wrapper is blanked at parse time (space-for-char, byte
+ * offsets unchanged), so the guarded declarations and definitions stay
+ * full graph symbols. Both forms are pinned: the #ifdef-wrapped block
+ * form (every OmniCheck header) and the single-declaration form. Plain
+ * `extern` storage class must keep parsing untouched, and the routed-
+ * header path under the cpp grammar must stay clean too. */
+static void unit_c_linkage_strip(void) {
+    static const char guarded_h[] =
+        "#ifndef G_H\n"
+        "#define G_H\n"
+        "#ifdef __cplusplus\n"
+        "extern \"C\" {\n"
+        "#endif\n"
+        "\n"
+        "int oc_guard_check(const char *path);\n"
+        "\n"
+        "static inline int oc_guard_inc(int x) {\n"
+        "    if (x > 100)\n"
+        "        return x;\n"
+        "    return x + 1;\n"
+        "}\n"
+        "\n"
+        "#ifdef __cplusplus\n"
+        "}\n"
+        "#endif\n"
+        "#endif\n";
+    static const char decl_form[] = "extern \"C\" int oc_decl_form(int x);\n";
+    static const char plain_extern[] = "extern int oc_plain_storage;\n";
+
+    oc_arena a;
+    oc_arena_init(&a);
+    oc_graph g;
+    oc_graph_init(&g, &a);
+    oc_status st;
+    oc_status_clear(&st);
+    oc_parser *p = oc_parser_new(&a, &st);
+    CHECK(p != NULL);
+
+    oc_parser_input in;
+    memset(&in, 0, sizeof(in));
+    oc_parse_out out;
+    memset(&out, 0, sizeof(out));
+
+    in.path = "unit/guarded.h";
+    in.source = guarded_h;
+    in.len = strlen(guarded_h);
+    in.grammar = "c";
+    CHECK(oc_parser_parse_file(p, &in, &g, &out, &st) == OC_OK);
+    CHECK(out.diag.had_error == 0);
+    CHECK(out.diag.error_nodes == 0);
+    CHECK(out.diag.first_line == 0);
+
+    in.path = "unit/decl_form.h";
+    in.source = decl_form;
+    in.len = strlen(decl_form);
+    in.grammar = "c";
+    CHECK(oc_parser_parse_file(p, &in, &g, &out, &st) == OC_OK);
+    CHECK(out.diag.had_error == 0);
+    CHECK(out.diag.error_nodes == 0);
+
+    /* Negative control: storage-class extern is NOT a linkage spec and
+     * must still parse (regression guard against over-eager stripping). */
+    in.path = "unit/plain_extern.h";
+    in.source = plain_extern;
+    in.len = strlen(plain_extern);
+    in.grammar = "c";
+    CHECK(oc_parser_parse_file(p, &in, &g, &out, &st) == OC_OK);
+    CHECK(out.diag.had_error == 0);
+    CHECK(out.diag.error_nodes == 0);
+
+    /* Routed headers parsed under the cpp grammar must also stay clean:
+     * the split-wrapper shape errors under both grammars as-written, so
+     * the header-suffix gate strips it there too. */
+    in.path = "unit/guarded.h";
+    in.source = guarded_h;
+    in.len = strlen(guarded_h);
+    in.grammar = "cpp";
+    CHECK(oc_parser_parse_file(p, &in, &g, &out, &st) == OC_OK);
+    CHECK(out.diag.had_error == 0);
+    CHECK(out.diag.error_nodes == 0);
+
+    oc_parser_free(p);
+    oc_graph_destroy(&g);
+    oc_arena_destroy(&a);
+}
+
 int main(void) {
     const char *bin = OC_OC_BIN;
     const char *root = OC_REPO_ROOT;
@@ -131,6 +220,7 @@ int main(void) {
     oc_arena_init(&arena);
 
     unit_parse_diagnostics();
+    unit_c_linkage_strip();
 
     /* 1) Broken JS + Python: exit 2; report names both files with spans. */
     snprintf(cmd, sizeof(cmd),

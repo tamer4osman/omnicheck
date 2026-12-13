@@ -36,6 +36,7 @@ set(OC_TEST_SOURCES
     test_sprint23.c
     test_sprint24.c
     test_sprint25.c
+    test_sprint27.c
 )
 
 foreach(t ${OC_TEST_SOURCES})
@@ -95,8 +96,9 @@ target_compile_definitions(test_lsp PRIVATE
 target_compile_definitions(test_mcp PRIVATE
     OC_OC_BIN="$<TARGET_FILE:oc-cli>"
     OC_REPO_ROOT="${CMAKE_SOURCE_DIR}")
-# test_passes reaches into the internal pass registry.
+# test_passes and test_sprint27 reach into the internal pass registry.
 target_include_directories(test_passes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(test_sprint27 PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 # ---------------------------------------------------------------------------
 # Real-provider triage tests (vendored OmniDecide-C kernel, decision L8).
@@ -201,6 +203,60 @@ if(TARGET oc-omnidecide-provider)
             OC_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}")
         add_test(NAME test_brain COMMAND test_brain)
 
+        # SPRINT-28 gate: suppression receipts + the spine-gate exit-code
+        # policy + flag-off byte identity + tamper refusal + fail-open.
+        add_executable(test_sprint28 test_sprint28.c)
+        target_link_libraries(test_sprint28 PRIVATE oc)
+        oc_set_warnings(test_sprint28)
+        target_compile_definitions(test_sprint28 PRIVATE
+            _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+            OC_OC_BIN="$<TARGET_FILE:oc-cli>"
+            OC_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+            OC_TRIAGE_CORPUS="${CMAKE_SOURCE_DIR}/examples"
+            OC_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME test_sprint28 COMMAND test_sprint28)
+
+        # SPRINT-29 gate: the adoption surface -- oc explain rule cards,
+        # the .omnicheck.json config + oc init, SARIF 2.1.0 emit, the
+        # baseline ratchet + gate check, all byte-deterministic.
+        add_executable(test_sprint29 test_sprint29.c)
+        target_link_libraries(test_sprint29 PRIVATE oc)
+        oc_set_warnings(test_sprint29)
+        target_compile_definitions(test_sprint29 PRIVATE
+            _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+            OC_OC_BIN="$<TARGET_FILE:oc-cli>"
+            OC_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+            OC_TRIAGE_CORPUS="${CMAKE_SOURCE_DIR}/examples"
+            OC_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME test_sprint29 COMMAND test_sprint29)
+
+        # SPRINT-30 gate: the comparison tier OC025-OC029 + the kernel
+        # proof (fingerprint identity, SARIF partialFingerprints, the
+        # baseline ratchet, the dismissal receipt, the roadmap row).
+        add_executable(test_sprint30 test_sprint30.c)
+        target_link_libraries(test_sprint30 PRIVATE oc)
+        oc_set_warnings(test_sprint30)
+        target_compile_definitions(test_sprint30 PRIVATE
+            _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+            OC_OC_BIN="$<TARGET_FILE:oc-cli>"
+            OC_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+            OC_TRIAGE_CORPUS="${CMAKE_SOURCE_DIR}/examples"
+            OC_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME test_sprint30 COMMAND test_sprint30)
+
+        # SPRINT-31 gate: the proven-state tier (OC037-OC040) + the
+        # fail-loud config validator (unknown budget keys refuse).
+        add_executable(test_sprint31 test_sprint31.c)
+        target_link_libraries(test_sprint31 PRIVATE oc)
+        oc_set_warnings(test_sprint31)
+        target_compile_definitions(test_sprint31 PRIVATE
+            _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+            OC_OC_BIN="$<TARGET_FILE:oc-cli>"
+            OC_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+            OC_TRIAGE_CORPUS="${CMAKE_SOURCE_DIR}/examples"
+            OC_TEST_TMPDIR="${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME test_sprint31 COMMAND test_sprint31)
+
         # T5 pin/replay gate: real spine pin + exact replay, mismatch exit
         # gate, C3 loud schema-fingerprint refusal, foreign lineage.
         add_executable(test_spine test_spine.c)
@@ -272,6 +328,9 @@ target_compile_definitions(test_sprint24 PRIVATE
     OC_OC_BIN="$<TARGET_FILE:oc-cli>"
     OC_REPO_ROOT="${CMAKE_SOURCE_DIR}")
 target_compile_definitions(test_sprint25 PRIVATE
+    OC_OC_BIN="$<TARGET_FILE:oc-cli>"
+    OC_REPO_ROOT="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(test_sprint27 PRIVATE
     OC_OC_BIN="$<TARGET_FILE:oc-cli>"
     OC_REPO_ROOT="${CMAKE_SOURCE_DIR}")
 if(TARGET oc-omnidecide-provider)

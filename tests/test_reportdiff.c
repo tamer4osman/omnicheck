@@ -86,7 +86,7 @@ int main(void) {
         check(0, "baseline fixture writable");
         return 1;
     }
-    fprintf(f, "{\"meta\":{\"tool\":\"omnicheck\",\"version\":\"0.3.0\","
+    fprintf(f, "{\"meta\":{\"tool\":\"omnicheck\",\"version\":\"0.7.0\","
                "\"schema\":\"omnicheck.report/v0\"},\"findings\":[");
     write_finding(f, "fp-a", "OC001", "a.c", 10, "long function", 1);
     write_finding(f, "fp-a", "OC001", "a.c", 20, "long function", 0);
@@ -100,7 +100,7 @@ int main(void) {
         check(0, "current fixture writable");
         return 1;
     }
-    fprintf(f, "{\"meta\":{\"tool\":\"omnicheck\",\"version\":\"0.3.0\","
+    fprintf(f, "{\"meta\":{\"tool\":\"omnicheck\",\"version\":\"0.7.0\","
                "\"schema\":\"omnicheck.report/v0\"},\"findings\":[");
     write_finding(f, "fp-a", "OC001", "a.c", 99, "long function", 1);
     write_finding(f, "fp-a", "OC001", "a.c", 20, "long function", 0);

@@ -776,6 +776,21 @@ static void unit_c_resolver(void) {
     CHECK(oc_resolve_c_include(cx, from, "include back\\slash.h", &a) == NULL);
     CHECK(oc_resolve_c_include(cx, from, "include ", &a) == NULL);
     CHECK(oc_resolve_c_include(cx, from, "include missing.h", &a) == NULL);
+    /* SPRINT-26: the documented load-root conventions (the Python
+     * absolute-import precedent). When the including-file directory
+     * probe misses, the payload probes every analysis root, then every
+     * root's conventional twin include dir -- the src/ + include/
+     * layout's project-style paths ("oc/x.h" from src/x.c) resolve to
+     * the analyzed twin header instead of surfacing as phantom OC006. */
+    char lr_outer[1400], lr_inner[1400], lr_cyc[1400];
+    snprintf(lr_outer, sizeof(lr_outer), "%s/include/outer.h", root);
+    snprintf(lr_inner, sizeof(lr_inner), "%s/include/sub/inner.h", root);
+    snprintf(lr_cyc, sizeof(lr_cyc), "%s/cyc/a.h", root);
+    /* the twin include root: <root>/include/<payload> */
+    CHECK_STR_EQ(oc_resolve_c_include(cx, from, "include outer.h", &a), lr_outer);
+    CHECK_STR_EQ(oc_resolve_c_include(cx, from, "include sub/inner.h", &a), lr_inner);
+    /* the root-join convention: <root>/<payload> */
+    CHECK_STR_EQ(oc_resolve_c_include(cx, from, "include cyc/a.h", &a), lr_cyc);
     CHECK(oc_resolve_c_include(cx, from, "wat", &a) == NULL);
     CHECK(oc_resolve_c_include(cx, from, "", &a) == NULL);
 
@@ -897,10 +912,15 @@ static void unit_c_corpus_a(void) {
     CHECK(json_count_rule(buf, "OC009") == 0);
     CHECK(json_count_rule(buf, "OC010") == 0);
 
-    /* the OC006 set must NOT contain main_app.c (claimed by the main
-     * parse fact) nor local_util.h (included twice) */
-    CHECK(strstr(buf, "main_app.c") == NULL);
+    /* the OC006 count pin above still proves both claims (main_app.c is
+     * claimed by the main parse fact, local_util.h is included twice).
+     * SPRINT-27 tightens the gate: the same corpus now also carries
+     * OC021 findings -- the four exported functions without doc
+     * comments (main, add3, user_main, one) -- so main_app.c
+     * legitimately appears under the NEW rule id, while local_util.h
+     * (no function definitions) never does. */
     CHECK(strstr(buf, "local_util.h") == NULL);
+    CHECK(json_count_rule(buf, "OC021") == 4);
 }
 
 /* --- integration: the c pack declares full scope ----------------------- */

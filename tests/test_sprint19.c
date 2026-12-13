@@ -868,22 +868,30 @@ static void unit_php_manifests(void) {
     }
     CHECK(mj != NULL && ml != NULL && mn != NULL);
     if (mj) {
-        /* exact pins only; the ^2.0 range records nothing; the php
-         * platform requirement records nothing */
-        CHECK(mj->n_deps == 2);
+        /* SPRINT-27 declared-name widening: EVERY name is recorded --
+         * the ^2.0 range lands as an unpinned row (version NULL), the
+         * php platform requirement still records nothing. OC009 keeps
+         * its exact-pin filter (the range stays invisible to the OSV
+         * match); OC012/13 see the name. */
+        CHECK(mj->n_deps == 3);
         CHECK(mj->eco == OC_ECO_PACKAGIST);
         CHECK(mj->license == NULL); /* no licence field: OC010 material */
-        int saw_log = 0, saw_dev = 0;
+        CHECK_STR_EQ(mj->project_name, "acme/shop"); /* the OC013 self-exemption */
+        CHECK(mj->n_autoload_roots == 2); /* psr-4 + psr-0, as written */
+        int saw_log = 0, saw_dev = 0, saw_gear_unpinned = 0;
         for (size_t i = 0; i < mj->n_deps; i++) {
             if (STR_EQ(mj->deps[i].name, "acme/log") && STR_EQ(mj->deps[i].version, "1.2.3"))
                 saw_log = 1;
             if (STR_EQ(mj->deps[i].name, "acme/devtool") && STR_EQ(mj->deps[i].version, "0.9.0"))
                 saw_dev = 1;
-            CHECK(!STR_EQ(mj->deps[i].name, "php"));       /* platform: nothing */
-            CHECK(!STR_EQ(mj->deps[i].name, "acme/gear")); /* ^2.0: nothing */
+            if (STR_EQ(mj->deps[i].name, "acme/gear") && mj->deps[i].version == NULL &&
+                mj->deps[i].pinned == 0)
+                saw_gear_unpinned = 1;
+            CHECK(!STR_EQ(mj->deps[i].name, "php")); /* platform: nothing */
         }
         CHECK(saw_log == 1);
         CHECK(saw_dev == 1);
+        CHECK(saw_gear_unpinned == 1);
     }
     if (ml) {
         /* the lock: packages + packages-dev are the RESOLVED pins; the

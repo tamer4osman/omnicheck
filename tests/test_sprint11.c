@@ -509,7 +509,11 @@ static void fixture_checks(void) {
         CHECK(oc008 == 2); /* one duplicate group, 2 locations */
         CHECK(oc010 == 0); /* no pom in corpus A */
         CHECK(oc011 == 1);
-        CHECK(other == 0);
+        /* SPRINT-27 tightens the gate: the corpus's deliberately-complex
+         * fixture (LongProc) now also carries OC024 (its cognitive score
+         * rides the same decisions OC004 counts), so the "nothing
+         * outside the eleven" check gains exactly that one rule. */
+        CHECK(other == 1);
         const oc_json *meta = oc_json_get(report, "meta");
         CHECK(oc_json_as_num(oc_json_get(meta, "files_analyzed"), -1) == 9);
         CHECK(oc_json_as_num(oc_json_get(meta, "files_with_parse_errors"), -1) == 0);

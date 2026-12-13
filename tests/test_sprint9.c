@@ -110,12 +110,13 @@ static void unit_go_pack(void) {
         CHECK_STR_EQ(go->extensions[0], ".go");
         CHECK(go->n_entry_points == 1);
         CHECK_STR_EQ(go->entry_points[0], "main.go");
-        /* Exactly the eleven passes the contract enables -- no more, no
-         * fewer (docs/LANGUAGES.md §Go.7; SPRINT-10 added OC003/OC005,
-         * SPRINT-11 completed the set with OC007/OC009/OC010 -- the
-         * coverage adapter and the go.mod manifest tier). Supersedes the
-         * spike-era 8-pass shape recorded in git history. */
-        CHECK(go->n_passes == 11);
+        /* Exactly the sprint-27 pass set -- the eleven sprint-5..19
+         * passes plus OC014/015/016/017/018/019/021/022/023/024 (no
+         * OC012/OC013: go.mod is never read, so no import mapping
+         * exists; no OC020: go doc comments name no parameters --
+         * docs/SPRINT-27.md section 5). Supersedes the sprint-era
+         * 11-pass shape recorded in git history. */
+        CHECK(go->n_passes == 37); /* sprint-32 W2: +OC041 rides the go pack too */
         CHECK(oc_pack_has_pass(go, "OC001"));
         CHECK(oc_pack_has_pass(go, "OC002"));
         CHECK(oc_pack_has_pass(go, "OC003")); /* edges exist since resolver v1-go */

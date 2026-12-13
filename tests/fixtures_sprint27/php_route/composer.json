@@ -1,0 +1,13 @@
+{
+    "name": "acme/route",
+    "description": "The php routing-pin corpus",
+    "license": "MIT",
+    "require": {
+        "guzzlehttp/guzzle": "^7.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Acme\\Route\\": "src/"
+        }
+    }
+}

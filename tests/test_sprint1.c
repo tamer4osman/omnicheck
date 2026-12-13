@@ -141,14 +141,20 @@ int main(void) {
     CHECK(oc_json_as_num(oc_json_get(oc_json_get(ts, "meta"), "files_analyzed"), -1) == 2);
     CHECK(oc_json_as_num(oc_json_get(oc_json_get(ts, "meta"), "files_with_parse_errors"), -1) == 0);
 
-    /* 2) TSX pack: parses clean (grammar handles JSX). */
+    /* 2) TSX pack: parses clean (grammar handles JSX). SPRINT-27
+     * tightens the gate: the fixture's two exported functions (Badge,
+     * greet) carry no doc comments, so OC021 fires and the scan exits 1
+     * -- the parse-cleanness intent stays pinned by files_analyzed and
+     * the OC001 absence. */
     snprintf(cmd, sizeof(cmd), "%s check %s/tsx --packs-dir %s > /tmp/oc_s1_tsx.json 2>/dev/null",
              bin, fixtures, packs);
-    CHECK(run_cmd(cmd) == 0);
+    CHECK(run_cmd(cmd) == 1);
     oc_json *tsx = load_json(&arena, "/tmp/oc_s1_tsx.json");
     CHECK(tsx != NULL);
     CHECK(oc_json_as_num(oc_json_get(oc_json_get(tsx, "meta"), "files_analyzed"), -1) == 2);
+    CHECK(oc_json_as_num(oc_json_get(oc_json_get(tsx, "meta"), "files_with_parse_errors"), -1) == 0);
     CHECK(count_findings(tsx, "OC001") == 0);
+    CHECK(count_findings(tsx, "OC021") == 2);
 
     /* 3) Import edges: relative requires resolve, bare specifiers do not. */
     snprintf(cmd, sizeof(cmd),
@@ -227,7 +233,9 @@ int main(void) {
              "%s check %s/py/complex.py --packs-dir %s --config OC004.max_complexity=50 "
              "> /tmp/oc_s1_cxcfg.json 2>/dev/null",
              bin, fixtures, packs);
-    CHECK(run_cmd(cmd) == 0);
+    /* the raised threshold silences OC004; SPRINT-27's OC021 still fires
+     * on the undocumented export (`tangled`), so the scan exits 1 */
+    CHECK(run_cmd(cmd) == 1);
 
     /* 9) Packs list grew to the seven registered packs (SPRINT-13: +csharp). */
     snprintf(cmd, sizeof(cmd), "%s packs --packs-dir %s > /tmp/oc_s1_packs.json", bin, packs);

@@ -50,7 +50,7 @@ static void check(int cond, const char *what) {
 /* Runs a command with stdout captured into *out (malloc'd, NUL-terminated).
  * Returns the exit code; *out NULL on capture failure. */
 static int run_capture(const char *cmd, char **out, size_t *len) {
-    char full[1600];
+    char full[2400];
     snprintf(full, sizeof(full), "%s > '%s/t4_out.txt' 2>/dev/null", cmd, OC_TEST_TMPDIR);
     int rc = system(full);
     *out = NULL;
@@ -77,7 +77,7 @@ static int run_capture(const char *cmd, char **out, size_t *len) {
 }
 
 static int run_oc(const char *args, char **out, size_t *len) {
-    char cmd[1400];
+    char cmd[2400];
     snprintf(cmd, sizeof(cmd), "'%s' %s", OC_OC_BIN, args);
     return run_capture(cmd, out, len);
 }
@@ -136,7 +136,7 @@ int main(void) {
     snprintf(r2, sizeof(r2), "%s/t4_scan2.json", OC_TEST_TMPDIR);
     snprintf(rb, sizeof(rb), "%s/t4_scan_brain.json", OC_TEST_TMPDIR);
 
-    char cmd[1400];
+    char cmd[2400];
     char *out = NULL;
     size_t len = 0;
     int rc;
@@ -263,7 +263,7 @@ int main(void) {
     }
     {
         /* exit-code gate: advisory must not change it */
-        char cmd2[1400];
+        char cmd2[2400];
         snprintf(cmd2, sizeof(cmd2),
                  "OC_BRAIN_FILE='%s' '%s' check '%s' --packs-dir '%s/packs' "
                  "--triage-embedded > /dev/null 2>&1; echo $?",
@@ -332,6 +332,156 @@ int main(void) {
           "info after reset is an honest exists:false");
     free(out);
     out = NULL;
+
+    /* ---- 7. SPRINT-28: dual-grain record (message + fingerprint) ---- */
+    char store2[512], merged[512], merged2[512], storeB[512];
+    snprintf(store2, sizeof(store2), "%s/t4_s28_brain.json", OC_TEST_TMPDIR);
+    snprintf(storeB, sizeof(storeB), "%s/t4_s28_brainB.json", OC_TEST_TMPDIR);
+    snprintf(merged, sizeof(merged), "%s/t4_s28_merged.json", OC_TEST_TMPDIR);
+    snprintf(merged2, sizeof(merged2), "%s/t4_s28_merged2.json", OC_TEST_TMPDIR);
+    /* defensive re-run hygiene: earlier failed runs must not leave
+     * stores behind that flip create into its loud refusal */
+    remove(store2);
+    remove(storeB);
+    remove(merged);
+    remove(merged2);
+
+    snprintf(cmd, sizeof(cmd), "brain create --brain-file '%s'", store2);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: fresh store for the dual-grain gate");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd),
+             "brain record --brain-file '%s' --report '%s' --fingerprint '%s' "
+             "--outcome accepted",
+             store2, report, fp);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0 && out && strstr(out, "\"grains\":2") != NULL,
+          "s28: the record document carries grains:2");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd), "brain entries --brain-file '%s'", store2);
+    rc = run_oc(cmd, &out, &len);
+    /* one verdict, two kernel entries: the fingerprint grain is visible
+     * in the kernel listing (the message grain holds the prose). */
+    check(rc == 0 && out && strstr(out, fp) != NULL,
+          "s28: the fingerprint grain appears in the kernel entries");
+    free(out);
+    out = NULL;
+
+    /* second record -> both grains reach visits 2 (the kernel advise
+     * shrink leaves 0 only below 2 visits) */
+    snprintf(cmd, sizeof(cmd),
+             "brain record --brain-file '%s' --report '%s' --fingerprint '%s' "
+             "--outcome accepted",
+             store2, report, fp);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: second record accumulates");
+    free(out);
+    out = NULL;
+
+    /* ---- 8. SPRINT-28: dual-grain advise arithmetic ---- */
+    snprintf(cmd, sizeof(cmd), "brain advise --brain-file '%s' --report '%s'", store2, report);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0 && out && strstr(out, "\"message_bonus\":") != NULL &&
+              strstr(out, "\"fingerprint_bonus\":") != NULL &&
+              strstr(out, "\"combined_bonus\":") != NULL,
+          "s28: the advise document carries both grain bonuses + the blend");
+    free(out);
+    out = NULL;
+
+    /* legacy shape: discard the fingerprint grain (entries order is
+     * insertion order: message first, fingerprint second) -> the blend
+     * falls back to 0.4 * message bonus (fingerprint_bonus reads 0) */
+    snprintf(cmd, sizeof(cmd), "brain discard --brain-file '%s' --index 1", store2);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: the fingerprint grain discards (legacy-shape store)");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd), "brain advise --brain-file '%s' --report '%s'", store2, report);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0 && out && strstr(out, "\"fingerprint_bonus\":0") != NULL &&
+              strstr(out, "\"message_bonus\":0.") != NULL,
+          "s28: message-only store advises with fingerprint_bonus 0 (legacy compat)");
+    free(out);
+    out = NULL;
+
+    /* ---- 9. SPRINT-28: brain merge ---- */
+    snprintf(cmd, sizeof(cmd), "brain create --brain-file '%s'", storeB);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: second store for the merge gate");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd),
+             "brain record --brain-file '%s' --report '%s' --fingerprint '%s' "
+             "--outcome accepted",
+             storeB, report, fp);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: right store records one accepted verdict (both grains)");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd), "brain merge --left '%s' --right '%s' --out '%s'", store2, storeB,
+             merged);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0 && out && strstr(out, "\"schema\":\"omnicheck.brain.merge/v0\"") != NULL &&
+              strstr(out, "\"entries_merged\":2") != NULL && strstr(out, "\"saved\":true") != NULL,
+          "s28: merge replays both right-store grains");
+    free(out);
+    out = NULL;
+
+    /* the count-sum invariant: store2 wins 2 + storeB wins 1 = 3 on each
+     * surviving key (both grains) */
+    snprintf(cmd, sizeof(cmd), "brain entries --brain-file '%s'", merged);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0 && out && strstr(out, "\"wins\":3") != NULL,
+          "s28: merged counts sum (2+1 = 3 wins on the surviving keys)");
+    free(out);
+    out = NULL;
+
+    snprintf(cmd, sizeof(cmd), "brain merge --left '%s' --right '%s' --out '%s'", store2, storeB,
+             merged2);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 0, "s28: merge re-run for the determinism gate");
+    free(out);
+    out = NULL;
+    {
+        size_t m1 = 0, m2 = 0;
+        char *x1 = read_file(merged, &m1);
+        char *x2 = read_file(merged2, &m2);
+        check(x1 && x2 && m1 == m2 && memcmp(x1, x2, m1) == 0,
+              "s28: two merges are byte-identical (deterministic federation)");
+        free(x1);
+        free(x2);
+    }
+
+    snprintf(cmd, sizeof(cmd), "brain merge --left '%s' --right '%s' --out '%s'", store2, storeB,
+             store2);
+    rc = run_oc(cmd, &out, &len);
+    check(rc == 2, "s28: the in-place merge refuses loud (exit 2)");
+    free(out);
+    out = NULL;
+
+    {
+        char corrupt[512];
+        FILE *f;
+        snprintf(corrupt, sizeof(corrupt), "%s/t4_s28_corrupt.json", OC_TEST_TMPDIR);
+        f = fopen(corrupt, "wb");
+        if (f) {
+            fputs("{not json", f);
+            fclose(f);
+        }
+        snprintf(cmd, sizeof(cmd), "brain merge --left '%s' --right '%s' --out '%s'", store2,
+                 corrupt, merged);
+        rc = run_oc(cmd, &out, &len);
+        check(rc == 2, "s28: a corrupt right store refuses loud (exit 2)");
+        free(out);
+        out = NULL;
+    }
 
     if (failures == 0) {
         printf("test_brain: all checks passed\n");

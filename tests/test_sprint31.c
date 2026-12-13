@@ -96,16 +96,19 @@ static void unit_validator(void) {
     CHECK(oc_config_validate(&c, err, sizeof(err)) != 0);
     CHECK_STR_EQ(err, "OC999.x");
     /* the unknown suffix on a real rule */
+    oc_config_destroy(&c);
     oc_config_init(&c);
     oc_config_set(&c, "OC001.foo", "1");
     CHECK(oc_config_validate(&c, err, sizeof(err)) != 0);
     CHECK_STR_EQ(err, "OC001.foo");
     /* a bare key without a dot */
+    oc_config_destroy(&c);
     oc_config_init(&c);
     oc_config_set(&c, "OC001", "1");
     CHECK(oc_config_validate(&c, err, sizeof(err)) != 0);
     CHECK_STR_EQ(err, "OC001");
     /* an over-long prefix cannot be a rule id */
+    oc_config_destroy(&c);
     oc_config_init(&c);
     oc_config_set(&c, "OC0000000000000000000000.max_lines", "1");
     CHECK(oc_config_validate(&c, err, sizeof(err)) != 0);

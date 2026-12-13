@@ -413,6 +413,8 @@ int main(void) {
         snprintf(cmd, sizeof(cmd), "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s'",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store);
         run_capture(cmd, &out, &len);
+        free(out);
+        out = NULL;
         char ledger1[512], ledger2[512];
         snprintf(ledger1, sizeof(ledger1), "%s/s28_ledger1.json", OC_TEST_TMPDIR);
         snprintf(ledger2, sizeof(ledger2), "%s/s28_ledger2.json", OC_TEST_TMPDIR);

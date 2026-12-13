@@ -220,6 +220,7 @@ static void unit_oc012(void) {
         run_pass(&a, &m, &iv, &out, "OC012");
         CHECK(count_findings(&out, "OC012") == 1);
         oc_findings_destroy(&out);
+        oc_imports_destroy(&iv);
         oc_imports_init(&iv);
         oc_imports_push(&iv, &a, "src/lib.rs", "serde::Serialize", OC_LANG_RUST);
         oc_imports_push(&iv, &a, "src/main.rs", "serde", OC_LANG_RUST);
@@ -348,6 +349,7 @@ static void unit_oc013(void) {
         run_pass(&a, &m, &iv, &out, "OC013");
         CHECK(count_findings(&out, "OC013") == 0);
         oc_findings_destroy(&out);
+        oc_imports_destroy(&iv);
         oc_imports_init(&iv);
         oc_imports_push(&iv, &a, "src/lib.rs", "leftpad::pad", OC_LANG_RUST);
         oc_finding_vec out2;
@@ -374,6 +376,7 @@ static void unit_oc013(void) {
         run_pass(&a, &m, &iv, &out, "OC013");
         CHECK(count_findings(&out, "OC013") == 0);
         oc_findings_destroy(&out);
+        oc_imports_destroy(&iv);
         oc_imports_init(&iv);
         oc_imports_push(&iv, &a, "lib/x.rb", "require sidekiq", OC_LANG_RUBY);
         oc_finding_vec out2;
@@ -405,6 +408,7 @@ static void unit_oc013(void) {
         run_pass(&a, &m, &iv, &out, "OC013");
         CHECK(count_findings(&out, "OC013") == 0);
         oc_findings_destroy(&out);
+        oc_imports_destroy(&iv);
         oc_imports_init(&iv);
         oc_imports_push(&iv, &a, "src/x.php", "PhpAmqpLib\\Message", OC_LANG_PHP);
         oc_finding_vec out2;

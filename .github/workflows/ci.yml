@@ -31,6 +31,50 @@ jobs:
       - name: Test
         run: ctest --preset default
 
+  self-scan:
+    name: Self-scan (zero error + zero warning gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Vendor tree-sitter sources
+        run: ./scripts/vendor.sh
+      - name: Configure (warnings as errors)
+        run: cmake --preset default -DOC_WERROR=ON
+      - name: Build
+        run: cmake --build --preset default -j
+      - name: OmniCheck scans its own source (gate: 0 errors, 0 warnings, 0 parse errors)
+        run: |
+          set -o pipefail
+          # SPRINT-27 W6/W7 adopter decisions (recorded, not severity games):
+          # the registry defaults stay at the spec's 5 / 4 / 15. The gate
+          # holds the repo's measured lines:
+          #   OC023.max_params=9  -- the reader/extractor seams legitimately
+          #     carry 6-9 homogeneous parameters (ctx, arena, src, len, out,
+          #     st idiom); the 21 state-threaders of 10+ params were
+          #     restructured into context structs when the rule landed.
+          #   OC022.max_depth=6  -- the C-family else-if chains parse as
+          #     nested ifs, so the flat chain-break model lands the real
+          #     ladders at 5-6; the one depth-6 loop was restructured.
+          #   OC024.max_complexity=32 -- the Sonar increments on the
+          #     parser/descriptor seam; the two worst (35/33) were
+          #     restructured, the 16-32 band is the measured idiom.
+          ./build/default/oc check src include --packs-dir packs --config OC023.max_params=9 --config OC022.max_depth=6 --config OC024.max_complexity=32 --format json > /tmp/self-scan.json
+          status=$?
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open('/tmp/self-scan.json'))
+          bad = [f for f in d['findings'] if f['severity'] in ('error', 'warn')]
+          pe = d['meta'].get('files_with_parse_errors', 0)
+          for f in bad:
+              print(f"{f['severity']}: {f['rule']} {f['file']}:{f['line']} {f['message'][:110]}")
+          if pe:
+              print(f"parse errors in {pe} file(s)")
+          sys.exit(1 if (bad or pe) else 0)
+          PY
+          echo "self-scan clean (exit $status)"
+
   sanitizers:
     name: Sanitizers (ASan+UBSan+LSan)
     runs-on: ubuntu-latest

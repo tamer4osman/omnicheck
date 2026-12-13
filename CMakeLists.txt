@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(omnicheck VERSION 0.3.0 LANGUAGES C)
+project(omnicheck VERSION 0.7.0 LANGUAGES C)
 
 # OmniCheck (working name) -- a deterministic, multi-language static analysis
 # engine in C11, with language packs and an OmniDecide triage sidecar seam.
@@ -26,6 +26,8 @@ set(OC_CORE_SOURCES
     src/arena.c
     src/common.c
     src/str.c
+    src/jsonrpc.c
+    src/xmlmini.c
     src/json.c
     src/fingerprint.c
     src/finding.c
@@ -52,6 +54,36 @@ set(OC_CORE_SOURCES
     src/passes/dep_vuln.c
     src/passes/licence.c
     src/passes/secret.c
+    src/passes/dep_unused.c
+    src/passes/dep_missing.c
+    src/passes/unreachable_stmt.c
+    src/passes/self_reference.c
+    src/passes/duplicate_condition.c
+    src/passes/unparen_assign_cond.c
+    src/passes/insecure_api.c
+    src/passes/commented_out_code.c
+    src/passes/stale_doc_param.c
+    src/passes/missing_doc_export.c
+    src/passes/deep_nesting.c
+    src/passes/long_param_list.c
+    src/passes/cognitive_complexity.c
+    src/passes/identical_operands.c
+    src/passes/boolean_ternary.c
+    src/passes/literal_condition.c
+    src/passes/bool_compare.c
+    src/passes/float_equality.c
+    src/passes/empty_block.c
+    src/passes/identical_branches.c
+    src/passes/switch_default.c
+    src/passes/unused_local.c
+    src/passes/shadowed_local.c
+    src/passes/duplicate_import.c
+    src/passes/duplicate_string.c
+    src/passes/proven_null.c
+    src/passes/dead_store.c
+    src/passes/switch_fallthrough.c
+    src/passes/assign_in_arg.c
+    src/passes/ident_convention.c
     src/supply.c
     src/mutate.c
     src/compat.c
@@ -60,9 +92,15 @@ set(OC_CORE_SOURCES
     src/lsp.c
     src/mcp.c
     src/report.c
+    src/report_sarif.c
+    src/roadmap.c
     src/reportdiff.c
     src/sha256.c
     src/brain.c
+    src/baseline.c
+    src/gate.c
+    src/occonfig.c
+    src/rulecards.c
     src/spine.c
 )
 

@@ -44,7 +44,7 @@ jobs:
         run: cmake --preset default -DOC_WERROR=ON
       - name: Build
         run: cmake --build --preset default -j
-      - name: OmniCheck scans its own source (gate: 0 errors, 0 warnings, 0 parse errors)
+      - name: "OmniCheck scans its own source (gate: 0 errors, 0 warnings, 0 parse errors)"
         run: |
           set -o pipefail
           # SPRINT-27 W6/W7 adopter decisions (recorded, not severity games):
@@ -60,8 +60,8 @@ jobs:
           #   OC024.max_complexity=32 -- the Sonar increments on the
           #     parser/descriptor seam; the two worst (35/33) were
           #     restructured, the 16-32 band is the measured idiom.
-          ./build/default/oc check src include --packs-dir packs --config OC023.max_params=9 --config OC022.max_depth=6 --config OC024.max_complexity=32 --format json > /tmp/self-scan.json
-          status=$?
+          status=0
+          ./build/default/oc check src include --packs-dir packs --config OC023.max_params=9 --config OC022.max_depth=6 --config OC024.max_complexity=32 --format json > /tmp/self-scan.json || status=$?
           python3 - <<'PY'
           import json, sys
           d = json.load(open('/tmp/self-scan.json'))

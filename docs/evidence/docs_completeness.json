@@ -3,10 +3,10 @@
  "audit": "M5 GA docs completeness (plan Table 3: 100 percent)",
  "coverage_pct": 100.0,
  "derived_counts": {
-  "cli_commands": 7,
+  "cli_commands": 15,
   "packs": 15,
-  "rules": 11,
-  "schemas": 6
+  "rules": 41,
+  "schemas": 14
  },
  "items": [
   {
@@ -99,6 +99,260 @@
   },
   {
    "architecture": true,
+   "id": "OC012",
+   "kind": "rule",
+   "name": "unused-dependency",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC013",
+   "kind": "rule",
+   "name": "missing-dependency",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC014",
+   "kind": "rule",
+   "name": "unreachable-statement",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC015",
+   "kind": "rule",
+   "name": "self-reference",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC016",
+   "kind": "rule",
+   "name": "duplicate-condition",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC017",
+   "kind": "rule",
+   "name": "unparenthesized-assignment-condition",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC018",
+   "kind": "rule",
+   "name": "insecure-api-call",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC019",
+   "kind": "rule",
+   "name": "commented-out-code",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC020",
+   "kind": "rule",
+   "name": "stale-doc-param",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC021",
+   "kind": "rule",
+   "name": "missing-doc-export",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC022",
+   "kind": "rule",
+   "name": "deep-nesting",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC023",
+   "kind": "rule",
+   "name": "long-parameter-list",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC024",
+   "kind": "rule",
+   "name": "cognitive-complexity",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC025",
+   "kind": "rule",
+   "name": "identical-operands",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC026",
+   "kind": "rule",
+   "name": "boolean-ternary",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC027",
+   "kind": "rule",
+   "name": "literal-condition",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC028",
+   "kind": "rule",
+   "name": "boolean-literal-comparison",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC029",
+   "kind": "rule",
+   "name": "float-equality",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC030",
+   "kind": "rule",
+   "name": "empty-block",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC031",
+   "kind": "rule",
+   "name": "identical-branches",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC032",
+   "kind": "rule",
+   "name": "switch-default-missing",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC033",
+   "kind": "rule",
+   "name": "unused-local",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC034",
+   "kind": "rule",
+   "name": "shadowed-local",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC035",
+   "kind": "rule",
+   "name": "duplicate-import",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC036",
+   "kind": "rule",
+   "name": "duplicate-string-literal",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC037",
+   "kind": "rule",
+   "name": "proven-null-deref",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC038",
+   "kind": "rule",
+   "name": "dead-store",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC039",
+   "kind": "rule",
+   "name": "switch-fallthrough",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC040",
+   "kind": "rule",
+   "name": "assignment-in-call-arg",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "OC041",
+   "kind": "rule",
+   "name": "identifier-convention",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "baseline",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "brain",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
    "id": "check",
    "kind": "cli",
    "pass": true,
@@ -113,7 +367,35 @@
   },
   {
    "architecture": true,
+   "id": "diff",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "explain",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "gate",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
    "id": "graph",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "init",
    "kind": "cli",
    "pass": true,
    "readme": true
@@ -148,7 +430,49 @@
   },
   {
    "architecture": true,
+   "id": "pin",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "suppress",
+   "kind": "cli",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.baseline/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.churn/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
    "id": "omnicheck.compat_report/v1",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.config/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.evidence/v0",
    "kind": "schema",
    "pass": true,
    "readme": true
@@ -184,6 +508,34 @@
   {
    "architecture": true,
    "id": "omnicheck.report/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": false,
+   "id": "omnicheck.reportdiff/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.roadmap/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": true,
+   "id": "omnicheck.rulecard/v0",
+   "kind": "schema",
+   "pass": true,
+   "readme": true
+  },
+  {
+   "architecture": false,
+   "id": "omnicheck.spine/v0",
    "kind": "schema",
    "pass": true,
    "readme": true
@@ -314,32 +666,32 @@
   "readme_total_match": true,
   "rows": {
    "include": {
-    "files": 27,
-    "lines": 2301
+    "files": 40,
+    "lines": 3425
    },
    "packs": {
     "files": 15,
-    "lines": 416
+    "lines": 815
    },
    "passes": {
-    "files": 11,
-    "lines": 927
+    "files": 41,
+    "lines": 4762
    },
    "scripts": {
-    "files": 46,
-    "lines": 15555
+    "files": 48,
+    "lines": 15832
    },
    "src_impl": {
-    "files": 42,
-    "lines": 23548
+    "files": 49,
+    "lines": 37492
    },
    "templates": {
     "files": 3,
     "lines": 194
    },
    "tests": {
-    "files": 52,
-    "lines": 16963
+    "files": 49,
+    "lines": 21687
    },
    "tools": {
     "files": 4,
@@ -347,8 +699,8 @@
    }
   },
   "total": {
-   "files": 200,
-   "lines": 60980
+   "files": 249,
+   "lines": 85283
   }
  },
  "schema": "omnicheck.evidence/v0"

@@ -31,7 +31,8 @@
 | Module | File(s) | Responsibility |
 | --- | --- | --- |
 | arena | `arena.c` | bump allocator; all long-lived parse products live here |
-| str | `str.c` | string views (FNV-1a) + growable buffers for transient data |
+| str | `str.c` | string views (FNV-1a) + growable buffers for transient data; the canonical JSON string escaper `oc_strbuf_append_json_string` (SPRINT-26) every report/diff/triage/mutate/transport writer shares |
+| xmlmini | `xmlmini.c` | bounded-XML token helpers (skip-construct, tag-name run, quoted attribute) shared by the supply manifest readers and the coverage readers (SPRINT-26) |
 | json | `json.c` | writer (fixed field order) + strict parser (arena DOM) + JSONC-lenient variant (tsconfig) |
 | fingerprint | `fingerprint.c` | stable finding identity |
 | finding | `finding.c` | finding model, sink, deterministic sort |
@@ -47,12 +48,22 @@
 | compat | `compat.c` | breaking-change gate (WBS 4.6): public-surface diff of two analysis roots |
 | pack | `pack.c` | `pack.json` loader + validation, extension matching; manifest schema `omnicheck.pack/v0` (id, language, extensions, entry_points, enabled_passes) |
 | discover | `discover.c` | recursive, ignore-aware, sorted file discovery |
-| parser | `parser.c`, `parser_ts.c` | backend seam; tree-sitter implementation |
+| parser | `parser.c`, `parser_ts.c` | backend seam; tree-sitter implementation; parse-time linkage normalization (`extern "C"` wrappers blanked in a space-preserved copy: the c grammar always, the cpp grammar for routed headers; byte offsets unchanged -- SPRINT-26) |
 | pass | `pass.c`, `src/passes/` | registry + pure analysis passes |
 | triage | `triage.c` | sidecar client with guardrails |
-| cli | `src/cli/main.c` | check / graph / packs / lsp / mcp / compat / mutate commands |
+| brain | `brain.c` | the advisory experience layer (SPRINT-26 T4): dual-grain kernel memory (message + fingerprint grains, SPRINT-28), the 0.6/0.4 published blend, `oc brain merge` federation, the roadmap consult |
+| spine | `spine.c` | decision pins and replay (SPRINT-26 T5): the dismiss receipts + the spine-gated suppression and the verify-all walk (SPRINT-28) |
+| gate | `gate.c` | the decision gate (SPRINT-28): double-scan determinism proof, the full spine replay, receipt verification, the `omnicheck.evidence/v0` ledger |
+| roadmap | `roadmap.c` | the fix order (SPRINT-28): published-weight fusion over `omnicheck.roadmap/v0` with the `omnicheck.churn/v0` snapshot input |
+| rulecards | `rulecards.c` | the 24 pinned rule cards behind `oc explain` (`omnicheck.rulecard/v0`); a `_Static_assert` locks the card count to `OC_PASS_COUNT` (SPRINT-29) |
+| occonfig | `occonfig.c` | the project config `.omnicheck.json` (`omnicheck.config/v0`): deterministic CWD-upward discovery, loud refusals, the `oc init` presets (SPRINT-29) |
+| report_sarif | `report_sarif.c` | the reproducible SARIF 2.1.0 render (`--format sarif`): registry-order rules, canonical-order results, the fingerprint as `partialFingerprints`, no timestamps (SPRINT-29) |
+| baseline | `baseline.c` | the ratchet (`omnicheck.baseline/v0`): the pinned sorted fingerprint artifact, the fail-closed scan seam, and the gate's baseline check (SPRINT-29) |
 
-## Rule registry (11 analyses)
+| jsonrpc | `jsonrpc.c` | JSON-RPC 2.0 reply envelope (id/result/error) shared by the MCP line sink and the LSP Content-Length sink; the transports keep only their frame sinks (SPRINT-26) |
+| cli | `src/cli/main.c` | check / graph / packs / lsp / mcp / compat / diff / gate / brain / pin / replay / suppress / roadmap / explain / init / baseline / mutate commands |
+
+## Rule registry (24 analyses)
 
 The shipped rule set, exactly as registered by `src/passes/*.c`
 (`scripts/audit_docs.py` derives this table from the code and fails the
@@ -71,10 +82,47 @@ M5 docs gate if any rule, CLI command or schema is undocumented):
 | OC009 | dep-vuln | error | pinned dependency matches the vendored OSV snapshot (unpinned requirements: warn) |
 | OC010 | licence | warn | manifest declares no licence |
 | OC011 | secret-pattern | error | credential-shaped pattern in source (generic secret-name assignment: warn) |
+| OC012 | unused-dependency | warn | manifest declares a dependency no import record uses (npm/rust/ruby/php; the per-ecosystem matching policy, lock files never count) |
+| OC013 | missing-dependency | warn | an import names a package neither declared nor on the fixed stdlib table (relative, internal, project-self and php autoload-prefix exempt) |
+| OC014 | unreachable-statement | warn | a statement follows a terminator in the same block; the jump-target label reopens reachability |
+| OC015 | self-reference | warn | self-assignment or self-equality (`x != x`, the NaN idiom, is the documented boundary) |
+| OC016 | duplicate-condition | warn | an `else if` chain repeats a condition text; two `case` labels carry the same literal |
+| OC017 | unparenthesized-assignment-condition | warn | an `if`/`while` condition carries an unparenthesized assignment (nine packs; the walrus/idiom/compile-error packs exempt) |
+| OC018 | insecure-api-call | error | a call on the fixed per-language table (`eval`, `new Function`, weak digests, disabled TLS verification) |
+| OC019 | commented-out-code | warn | a comment's stripped body trial-parses clean AND carries code-shaped nodes (>= 2 statements or >= 1 declaration; the `oc_parser_trial_parse` seam) |
+| OC020 | stale-doc-param | warn | a doc block directly above a function names a parameter the signature does not declare (js/ts/tsx, java, php, python, c/cpp) |
+| OC021 | missing-doc-export | warn | an exported (surface) function or method carries no comment in the gap above its definition |
+| OC022 | deep-nesting | warn | control-flow nesting depth exceeds `OC022.max_depth` (default 4) inside one function |
+| OC023 | long-parameter-list | warn | a function/method declares more than `OC023.max_params` parameters (default 5) |
+| OC024 | cognitive-complexity | warn | cognitive complexity above `OC024.max_complexity` (default 15): the Sonar increments on the syntax-fact channel |
+| OC025 | identical-operands | warn | a relational/logical operator (`<`, `<=`, `>`, `>=`, `&&`, `\|\|`) carries identical normalized operands (`x < x`); equality stays OC015's (Sonar S1764, cppcheck sameExpression) |
+| OC026 | boolean-ternary | warn | a ternary returns boolean literals on both branches (`c ? true : false`); if-expression languages carry no ternary kind (ESLint no-unneeded-ternary) |
+| OC027 | literal-condition | warn | an if/elif condition is a bare literal — the branch is decided at parse time; the `while(true)` and `do-while(0)` idioms never fire (Sonar S2529) |
+| OC028 | boolean-literal-comparison | warn | a comparison tests against the `true`/`false` literal; `0`/`1` and identical operands stay out (Sonar S1125) |
+| OC029 | float-equality | warn | an equality test against a float literal — the literal's text shape (`.`/exponent/`f` suffix) is the fact (Sonar S1244) |
+| OC030 | empty-block | warn | a control-construct body holds no statement and no comment; the declared-empty comment keeps it silent, switch arms stay out (Sonar S108) |
+| OC031 | identical-branches | warn | an if and its else branch carry identical body text; the else-if chain is OC016's; kotlin/swift name no alternative field (Sonar S1871) |
+| OC032 | switch-default-missing | warn | a switch carries no default arm; per-grammar classification (value-field absence, the dedicated default kinds, the childless java label); match/case wildcard and compiler-exhaustive forms stay out (Sonar S131) |
+| OC033 | unused-local | warn | a local declaration whose name is never mentioned again (zero later occurrences); per-grammar name extraction (the name-field grammars, the c/cpp declarator descent, the assignment-left rules); overflow functions skip whole (Sonar S1481) |
+| OC034 | shadowed-local | warn | a name redeclared in a strictly-enclosing block of the same definition; c/cpp disable the loop-index idiom, python/ruby/php disable it (their nested-block assignment rebinds) (Sonar S1117) |
+| OC035 | duplicate-import | warn | the same import record twice per file (normalized text), anchored at the second occurrence; ruby's require is a call (no named import kind); the c/cpp packs disable it |
+| OC036 | duplicate-string-literal | warn | the same literal `min_count` (3) or more times at `min_length` (15) chars (config knobs); initializer-table elements and concat fragments are the data-table boundary (Sonar S1192) |
+| OC037 | proven-null-deref | warn | a dereference of a local whose last straight-line write is the null fact (the Infer null-deref family, cppcheck nullPointer); the proof survives reads and dies on any other write; alternative arms, loop entries and jump targets void it conservatively |
+| OC038 | dead-store | warn | a stored value overwritten before any read (Sonar S1854, clang dead-stores); the v1 proof covers declared locals only — arms, loop entries, jump targets and undeclared targets stay out (a missed finding, never a wrong one) |
+| OC039 | switch-fallthrough | warn | a switch arm whose plain-statement tail lets control reach the next arm (Sonar S131); the suppression window spans the arm through the next label — the conventional comment placement |
+| OC040 | assignment-in-call-arg | warn | a plain assignment under a call's argument-list child (MISRA C 2012 Rule 13.4); one rooted walk per file, the python/ruby rows the documented absences |
+| OC041 | identifier-convention | warn | a function name whose char-class shape contradicts the row's accepted set (Sonar S100); the anchor rides the pack's own symbol discipline, the OC041.function_shape budget overrides |
 
 Every rule is intent-blind and deterministic: structurally true
 statements only, severities fixed by the registry, triage (rank-only,
-fail-open) decides attention, never truth.
+fail-open) decides attention, never truth. The SPRINT-27 rules
+(OC012-OC024) walk two new fact channels: the kept parse tree of every
+cleanly parsed file (`oc/syn.h`, `syn_util.h` + `syn_tables.h`, verified
+against the vendored node-types.json by `scripts/verify_syn_tables.py`)
+and the comment channel with its trial-parse verdicts. The dependency
+pair (OC012/OC013) additionally reads the raw import records and the
+widened manifest rows. The per-language table contract: a kind a grammar
+cannot express gets a documented table ABSENCE, never a guess.
 
 ## Determinism contract
 
@@ -110,7 +158,7 @@ v0.23.5, resolver v1-java -- single-type/static imports resolve to the
 class file `a/b/C.java` verbatim, package wildcards `a.b.*` claim the
 package directory with whole-package fan-out and the imports relation is a
 SET --, entry points as contracted file-name approximations, the JaCoCo XML adapter
-and the `pom.xml` Maven tier -- all eleven passes live); `csharp`
+and the `pom.xml` Maven tier -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it)); `csharp`
 (SPRINT-13, full scope in one sprint: grammar v0.24.0 -- the first vendored
 grammar WITH an external scanner --, resolver v1-csharp -- plain usings
 resolve to the namespace directory `A/B/C` (the documented two-convention
@@ -118,7 +166,7 @@ layout ladder: SDK/VS slash mapping first, mono's dotted single-directory
 form second), static usings to the type file `A/B/C.cs`, alias usings
 probe in the documented order, the imports relation is a SET --, the
 static-Main and top-level-statements entry facts, the Coverlet Cobertura
-XML adapter and the `.csproj` NuGet tier -- all eleven passes live);
+XML adapter and the `.csproj` NuGet tier -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it));
 `rust` (SPRINT-15, full scope in one sprint: grammar v0.24.0 -- the
 second vendored grammar WITH an external scanner --, resolver v1-rust --
 two declaration-level channels: the mod-tree (`mod name;` resolves to
@@ -127,7 +175,7 @@ the module file by the stem rule) and the use-tree (`crate::`/`self::`/
 item-reading pop ladder; external crate heads stay unresolved and no
 manifest is ever read; the imports relation is a SET --, the `fn main`
 parse fact, the LCOV adapter and the Cargo.toml/Cargo.lock supply tier
-with OSV ecosystem crates.io -- all eleven passes live); `ruby`
+with OSV ecosystem crates.io -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it)); `ruby`
 (SPRINT-16, full scope in one sprint: grammar v0.23.1 -- the THIRD
 vendored grammar WITH an external scanner --, resolver v1-ruby --
 require_relative resolves against the requiring file's directory with the
@@ -157,7 +205,7 @@ NOTHING for concatenations or interpolation; the imports relation is a
 SET --, the Clover XML coverage adapter (php-code-coverage's clover.xml,
 dispatched before the Cobertura reader on the shared <coverage> root) and
 the composer.json/composer.lock supply tier with OSV ecosystem packagist
--- all eleven passes live; NO shebang hint for PHP (a #! line outside PHP
+-- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it); NO shebang hint for PHP (a #! line outside PHP
 blocks is template text; entry points are NAME conventions only:
 index.php and bin/* runner scripts); `c` (SPRINT-20, wave-2, full scope
 in one session: grammar v0.23.4 -- the FIRST vendored grammar with NO
@@ -176,7 +224,7 @@ supply tier is the honest EMPTY tier (no canonical C manifest exists,
 nothing is fabricated, the report meta says so), the entry claim is the
 main-definition PARSE FACT (no name glob can express "defines main",
 entry_points is empty; the `.h` boundary note landed in SPRINT-21 as the
-routing treatment) -- all eleven passes live); `cpp`
+routing treatment) -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it)); `cpp`
 (SPRINT-21, wave-2 close-out, full scope in one session: grammar
 v0.23.4 -- the C grammar inlined at generation time plus an external
 scanner --, the C declarator-chain walk extended with the four cpp node
@@ -195,9 +243,9 @@ both packs claim .h, a .h routes through the content sniff (clean cpp
 parse + a C++-distinctive node -> cpp; cpp errors with a clean C parse
 -> c) and otherwise the project-root default (cpp iff the discovered
 set carries a non-.h cpp extension), the counts in the report meta's
-header_routing block -- never silent -- all eleven passes live.
+header_routing block -- never silent -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it).
 CoCo XML coverage adapter and pom.xml supply support --
-the first pack with the complete OC001-OC011 set); `kotlin`
+the first pack with the complete rule set (24 analyses, SPRINT-27)); `kotlin`
 (SPRINT-22, wave-3 opens, full scope in one session: grammar fwcd
 v0.3.8 -- the canonical community grammar, LANGUAGE_VERSION 14 plus an
 external scanner for automatic semicolons / string interpolation /
@@ -303,7 +351,7 @@ Scala 3 shape), the honest EMPTY supply tier in v1 (build.sbt is
 executable DSL code, not a version-pinned artifact; no OSV Scala
 ecosystem exists and none is invented; the scala pack contributes zero
 manifest rows on any scan), and no shared extension with any other
-pack (no routing treatment needed) -- all eleven passes live).
+pack (no routing treatment needed) -- the full SPRINT-27 set live (the dependency pair only where the manifest mapping is honest, OC017 only where the grammar can express it)).
 Per-language adoption contracts live in `docs/LANGUAGES.md` (recipe step 1:
 the contract lands BEFORE any code, mirroring the contract style of this
 document). Each parse records per-file diagnostics (BUG-1 fix: ERROR/MISSING
@@ -573,7 +621,12 @@ Three rules registered like every other pass (registry 8 -> 11):
   list (AWS AKIA + exactly 16 charset chars with a boundary check, PEM
   private key header, GitHub ghp_ + 36, Slack xox tokens -> error;
   generic secret-name assignment with a long quoted literal -> warn).
-  First match per pattern per line; no regex, no entropy guesses.
+  First match per pattern per line; no regex, no entropy guesses. Every
+  pattern pins the run AFTER the needle -- an `allowed` charset with
+  `after_min`, applied to unbounded shapes too (SPRINT-26), plus a
+  runaway cap: a credential shape needs payload, not just a prefix, so
+  the needle alone never matches (the self-scan FP fix, pinned
+  never-match in tests/test_sprint5.c).
 
 The scan pipeline keeps each analyzed file's raw bytes alive until after
 the pass loop (OC011 reads `ctx.source`), then frees them.

@@ -34,14 +34,14 @@ Adoption status (updated per sprint):
 | Language | Wave | Status |
 | --- | --- | --- |
 | JavaScript / TypeScript / TSX / Python | 0 (Sprints 1-5) | shipped, contracts in `docs/ARCHITECTURE.md` |
-| **Go** | 1 | **adopted SPRINT-9 (spike), resolver v1-go SPRINT-10, coverage + manifests SPRINT-11: all eleven passes enabled (OC001-OC011); `go test -coverprofile` adapter and `go.mod` manifests (OSV ecosystem Go) shipped; nothing pre-committed remains** |
+| **Go** | 1 | **adopted SPRINT-9 (spike), resolver v1-go SPRINT-10, coverage + manifests SPRINT-11: the full rule set enabled (OC001-OC024 after SPRINT-27; the dependency pair OC012/OC013 only where the manifest mapping is honest, OC017 only where the grammar can express the construct); `go test -coverprofile` adapter and `go.mod` manifests (OSV ecosystem Go) shipped; nothing pre-committed remains** |
 | **Java** | 1 | **adopted SPRINT-12 (full scope in one sprint): grammar v0.23.5 vendored, OC_LANG_JAVA descriptor, resolver v1-java (single-type -> class file, wildcard -> package-dir fan-out), OC003/OC005 with the bindings, JaCoCo XML adapter (OC007), pom.xml manifests (OC009 OSV Maven / OC010 licence clause), entry points as contracted file-name approximations; all eleven passes enabled** |
 | **C#** | 1 | **adopted SPRINT-13 (full scope in one sprint): grammar v0.24.0 vendored (external scanner), OC_LANG_CSHARP descriptor, resolver v1-csharp (namespace -> dir fan-out, static -> type file, alias -> ordered probe), OC003/OC005 with the bindings, Coverlet Cobertura XML adapter (OC007), .csproj manifests (OC009 OSV NuGet / OC010 licence), `static Main` + top-level-statements entry claiming; all eleven passes enabled** |
 | **Rust** | 1 | **adopted SPRINT-15 (full scope in one sprint): grammar v0.24.0 vendored (external scanner), OC_LANG_RUST descriptor, resolver v1-rust (mod-tree channel -> module file, `crate::`/`self::`/`super::` use-channel -> anchor probe with item-reading pop ladder), OC003/OC005 with the bindings, LCOV adapter (OC007), Cargo.toml/Cargo.lock manifests (OC009 OSV crates.io / OC010 licence layering), `fn main` + pack-glob entry claiming; all eleven passes enabled** |
 | **Ruby** | 2 | **adopted SPRINT-16 (full scope in one sprint): grammar v0.23.1 vendored (external scanner), OC_LANG_RUBY descriptor, resolver v1-ruby (require_relative channel -> requiring file's directory, bare require -> documented load-root conventions), OC003/OC005 with the bindings, SimpleCov JSON adapter (OC007), Gemfile/Gemfile.lock manifests (OC009 OSV rubygems / OC010); all eleven passes enabled** |
 | **PHP** | 2 | **adopted SPRINT-19 (full scope in one sprint): mixed php+html grammar v0.24.2 vendored (external scanner), OC_LANG_PHP descriptor, resolver v1-php (composer.json PSR-4/PSR-0 use channel + require/include static-string channel), OC003/OC005 with the bindings, Clover XML adapter (OC007), composer.json/composer.lock manifests (OC009 OSV packagist / OC010 licence field), bodyless interface/abstract symbols, index.php + **/bin/* entry claiming; all eleven passes enabled** |
-| **C** | 2 | **adopted SPRINT-20 (full scope in one session, wave-2): grammar v0.23.4 vendored (NO external scanner), OC_LANG_C descriptor (declarator-chain name resolution, prototypes are surface not symbols), resolver v1-c (quoted include -> including file's directory, angle system include never resolves, macro path records nothing), OC003/OC005 with the bindings, gcovr Cobertura XML through the existing reader (OC007), NO manifest tier (the honest empty supply tier), `main`-definition parse-fact entry claiming, .c + .h extensions (the known future boundary: content sniffing landed with the cpp pack SPRINT-21); all eleven passes enabled** |
-| **C++** | 2 | **adopted SPRINT-21 (full scope in one session, wave-2 close-out): grammar v0.23.4 vendored (external scanner; the C grammar inlined at generation time), OC_LANG_CPP descriptor (the C declarator-chain walk extended: field_identifier, qualified_identifier name field, destructor/operator names as-written; templates/namespaces climb; anonymous namespaces are internal linkage), resolver v1-cpp (the v1-c include channel shared verbatim; the using family records NOTHING in v1), OC003/OC005 with the bindings, gcovr Cobertura through the existing reader (OC007), NO manifest tier in v1 (vcpkg/conan are not canonical pins -- the honest empty supply tier), free-standing `main`-definition parse-fact entry claiming, the .h CONTENT SNIFF + project-root default with the header_routing report block, .cpp/.cc/.cxx/.c++/.hpp/.hh/.hxx/.h extensions; all eleven passes enabled** |
+| **C** | 2 | **adopted SPRINT-20 (full scope in one session, wave-2): grammar v0.23.4 vendored (NO external scanner), OC_LANG_C descriptor (declarator-chain name resolution, prototypes are surface not symbols), resolver v1-c (quoted include -> including file's directory, then on the miss the analysis-root probing `<root>/<p>` then `<root>/include/<p>` per root in command-line order, angle system include never resolves, macro path records nothing), OC003/OC005 with the bindings, gcovr Cobertura XML through the existing reader (OC007), NO manifest tier (the honest empty supply tier), `main`-definition parse-fact entry claiming, .c + .h extensions (the known future boundary: content sniffing landed with the cpp pack SPRINT-21), parse-time linkage normalization (SPRINT-26: the grammar reads a space-preserved copy with `extern "C"` wrappers blanked, byte offsets unchanged -- headers carrying the wrapper parse clean under the C grammar); all eleven passes enabled** |
+| **C++** | 2 | **adopted SPRINT-21 (full scope in one session, wave-2 close-out): grammar v0.23.4 vendored (external scanner; the C grammar inlined at generation time), OC_LANG_CPP descriptor (the C declarator-chain walk extended: field_identifier, qualified_identifier name field, destructor/operator names as-written; templates/namespaces climb; anonymous namespaces are internal linkage), resolver v1-cpp (the v1-c include channel shared verbatim -- SPRINT-26 adds the same analysis-root probing on the miss; the using family records NOTHING in v1), OC003/OC005 with the bindings, gcovr Cobertura through the existing reader (OC007), NO manifest tier in v1 (vcpkg/conan are not canonical pins -- the honest empty supply tier), free-standing `main`-definition parse-fact entry claiming, the .h CONTENT SNIFF + project-root default with the header_routing report block, routed headers parse linkage-normalized (SPRINT-26: `extern "C"` wrappers blanked space-for-space; real .cpp/.cc/.cxx sources keep their native linkage trees), .cpp/.cc/.cxx/.c++/.hpp/.hh/.hxx/.h extensions; all eleven passes enabled** |
 | **Kotlin** | 3 | **adopted SPRINT-22 (full scope in one session, wave-3 opens): grammar fwcd v0.3.8 vendored (external scanner; the canonical community grammar), OC_LANG_KOTLIN descriptor (function_declaration WITH a body; body-less abstract/interface members are NOT symbols; accessors with a body ARE symbols named Prop.get/Prop.set -- the C# precedent), resolver v1-kotlin (the DECLARED-FACT resolver: imports resolve against the RECORDED package_header clauses and top-level declaration names of the analyzed set -- wildcard fan-out, single requires the declared symbol, the ambiguous member shape keeps a NULL bind; without hints everything stays unresolved), OC003/OC005 with the bindings, gcovr Cobertura through the existing reader (OC007; Kover's own XML is a recorded descope), NO manifest tier in v1 (gradle files are not pins -- the honest empty supply tier), top-level `main`-definition parse-fact entry claiming, .kt/.kts/.ktm extensions; all eleven passes enabled** |
 
 ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ inward). OC004 threshold semantics and the no-coverage CRAP proxy
 ### 7. Enabled passes (pack data, not code)
 
 `packs/go/pack.json` enables exactly the passes whose semantics are fully
-computable under the shipped contract items: **OC001-OC011, all eleven**
+computable under the shipped contract items: **OC001-OC024, all eleven**
 (SPRINT-10 added OC003 and OC005 with the resolver and the bindings, see
 §Go.5 for the OC005 empty-verdict-set consequence, which is asserted, not
 assumed; SPRINT-11 added OC007 with the coverprofile adapter and OC009/
@@ -481,7 +481,7 @@ node-types at adoption and record them here), `catch_clause`,
   adapters.
 
 > **VERIFIED at adoption (SPRINT-11):** all adapters landed IN the same
-> sprint, so the java pack enables the COMPLETE set OC001-OC011 (the
+> sprint, so the java pack enables the COMPLETE set OC001-OC024 (the
 > first language pack to do so). Binding semantics as contracted,
 > plus one recorded clarification: a STATIC import binds the CLASS NAME
 > of its qualifier (the last segment after the member is stripped) --
@@ -795,7 +795,7 @@ language-blind.
   root licence-FILE detection (LICENSE, LICENCE, COPYING, NOTICE;
   case-insensitive basename) among the discovered files; none -> the
   same warn as every other manifest. Licence text is never parsed.
-- **Enabled passes (pack data, not code)**: **OC001-OC011, all
+- **Enabled passes (pack data, not code)**: **OC001-OC024, all
   eleven** -- the whole contract landed in one sprint: the structural
   set from day one, OC003/OC005 with resolver v1-csharp and the
   binding semantics (C# has real cycles -- OC003 is the point), OC007
@@ -1170,7 +1170,7 @@ count inward). OC004 threshold semantics and the no-coverage CRAP proxy
 ### 7. Enabled passes (pack data, not code)
 
 `packs/rust/pack.json` enables exactly the passes whose semantics are
-fully computable under the shipped contract items: **OC001-OC011, all
+fully computable under the shipped contract items: **OC001-OC024, all
 eleven** -- the whole contract landed in one sprint (the Java/C#
 pattern): the structural set (OC001/OC002/OC004/OC006/OC008/OC011) from
 day one, OC003/OC005 with resolver v1-rust and the binding semantics
@@ -1508,7 +1508,7 @@ roughly double, which the comp hand-count fixtures pin against.
 ### 7. Enabled passes (pack data, not code)
 
 `packs/ruby/pack.json` enables exactly the passes whose semantics are fully
-computable under the shipped contract items: **OC001-OC011, all eleven**
+computable under the shipped contract items: **OC001-OC024, all eleven**
 (the Java/C#/Rust pattern; the fourth full-scope pack): the structural set
 (OC001/OC002/OC004/OC006/OC008/OC011) from day one, OC003/OC005 with
 resolver v1-ruby and the whole-file binding semantics, OC007 with the
@@ -1690,13 +1690,13 @@ autoload is resolver CONFIG, not an imports edge.
   in-repo links) and `composer.lock` (the `packages` + `packages-dev`
   arrays' `name` + `version` exact pins are the RESOLVED pins).
   OSV ecosystem: **packagist**.
-- **Pack:** `packs/php/pack.json` targets full scope OC001-OC011 (the
+- **Pack:** `packs/php/pack.json` targets full scope OC001-OC024 (the
   fifth full-scope pack) -- every capability the pack needs ships in
   this sprint (clover adapter, composer manifests, packagist OSV).
 
 ### 7. Enabled passes (pack data, not code)
 
-Full scope: OC001-OC011, gated by `packs/php/pack.json` exactly like
+Full scope: OC001-OC024, gated by `packs/php/pack.json` exactly like
 the Ruby pack (the fourth full-scope precedent).
 
 ### 8. Honesty invariants carried over
@@ -1885,7 +1885,11 @@ One directive kind, two static channels, both VERIFIED:
    rule: the directory of the file containing the directive, NOT the
    .c file's -- VERIFIED by the nested-include fixture), the join
    anchored at the analysis root so the lexical normalizer pops `..`
-   across directories (the PHP include-channel discipline).
+   across directories (the PHP include-channel discipline). On the
+   miss, the resolver probes the load roots -- `<root>/<p>` then
+   `<root>/include/<p>` under each analysis root in command-line order,
+   first hit wins, purely over the in-memory path index (SPRINT-26; the
+   Go root-order discipline, no filesystem reads).
 2. **the angle form** (`#include <stdio.h>`): the `path` field is a
    `system_lib_string` (a LEAF whose text carries the brackets);
    recorded as `system <p>` and NEVER resolved -- system headers are
@@ -1949,12 +1953,12 @@ One directive kind, two static channels, both VERIFIED:
   none is invented. OC010's licence-file probe (LICENSE/COPYING
   basenames) is a manifest-reader convention and is deferred with the
   same rationale.
-- **Pack:** `packs/c/pack.json` targets full scope OC001-OC011 (the
+- **Pack:** `packs/c/pack.json` targets full scope OC001-OC024 (the
   SIXTH full-scope pack) with extensions `.c` AND `.h`.
 
 ### 7. Enabled passes (pack data, not code)
 
-Full scope: OC001-OC011, gated by `packs/c/pack.json` exactly like the
+Full scope: OC001-OC024, gated by `packs/c/pack.json` exactly like the
 PHP pack (the fifth full-scope precedent). OC009/OC010 produce nothing
 without their inputs (honest empty tier, section 6).
 
@@ -2147,7 +2151,10 @@ the same `path` shapes (`string_literal` / `system_lib_string` /
 The shared `c_include_shape` guard records:
 1. **the quoted form** -> `include <p>`, resolved against the INCLUDING
    file's directory (the C preprocessor's own rule; root-anchored
-   lexical `..` pops, the PHP include-channel discipline);
+   lexical `..` pops, the PHP include-channel discipline) with the
+   v1-c load-root probing fallback on the miss (SPRINT-26, the shared
+   implementation: `<root>/<p>` then `<root>/include/<p>` per analysis
+   root, command-line order);
 2. **the angle form** -> `system <p>`, NEVER resolved
    (recorded-and-unresolved, the Go module-boundary precedent);
 3. **a macro path records NOTHING** (not a static payload); payload
@@ -2209,13 +2216,13 @@ ever read (none exists for C++ includes, section 6).
   No OSV ecosystem exists for C++ includes and none is invented. The
   OC010 licence-file probe is a manifest-reader convention and is
   deferred with the same rationale.
-- **Pack:** `packs/cpp/pack.json` targets full scope OC001-OC011 (the
+- **Pack:** `packs/cpp/pack.json` targets full scope OC001-OC024 (the
   SEVENTH full-scope pack, wave-2 close-out) with extensions `.cpp`,
   `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h`.
 
 ### 7. Enabled passes (pack data, not code)
 
-Full scope: OC001-OC011, gated by `packs/cpp/pack.json` exactly like the
+Full scope: OC001-OC024, gated by `packs/cpp/pack.json` exactly like the
 C pack. OC009/OC010 produce nothing without their inputs (honest empty
 tier, section 6). `oc packs` carries 12 packs; `OC_PARSER_MAX_LANGS` is
 12; `OC_LANG_CPP = 9`.
@@ -2277,6 +2284,17 @@ tier, section 6). `oc packs` carries 12 packs; `OC_PARSER_MAX_LANGS` is
   headers split 1 sniffed / 358 default-cpp; curl's 232 headers all
   default-cpp (its one `docs/examples/htmltitle.cpp` activates the
   root default) -- the C corpus gate's re-pin documents the delta.
+- **The routed-header parse gate is linkage-normalized (SPRINT-26):**
+  the parse copy of a routed header (`.h/.hpp/.hh/.hxx`) has its
+  `extern "C"` wrappers blanked space-for-space (line/column accounting
+  untouched, byte offsets identical, `oc_strip_c_linkage`). The
+  normalization is gated on the c grammar ALWAYS and on the cpp grammar
+  for routed HEADERS only -- the wrapper is not valid C and the
+  ifdef-split guard shape errors under both grammars as-written, so
+  the normalization is what lets OmniCheck parse its own
+  `include/oc/*.h` tree (unit-pinned by `unit_c_linkage_strip` in
+  tests/test_parse_error.c). Plain `.cpp/.cc/.cxx` sources parse
+  AS-WRITTEN (the native `linkage_specification` trees survive).
 - **The C-pack freeze honored:** the SPRINT-20 corpora scan UNCHANGED
   with the cpp pack registered (the lang gate's criterion 9): fixtures/c
   keeps every contracted count with both `.h` files routed by the root

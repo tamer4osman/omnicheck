@@ -1,28 +1,31 @@
 # OmniCheck
 
 <!-- Meta tags for SEO -->
-<meta name="description" content="OmniCheck - Deterministic multi-language static analysis engine in C11. Byte-stable reports, 15 languages, 11 rules. No AI guesswork, reproducible builds.">
-<meta name="keywords" content="static analysis, linter, deterministic, byte-stable, multi-language, C11, tree-sitter, open source, CI/CD, security, code quality">
+<meta name="description" content="OmniCheck - Deterministic multi-language static analysis engine in C11. Byte-stable reports, 15 languages, 41 rules. No AI in the judgment path; AI-assisted development. Reproducible builds.">
+<meta name="keywords" content="static analysis, linter, deterministic, byte-stable, multi-language, C11, tree-sitter, open source, CI/CD, security, code quality, ai-assisted development">
 
 **A deterministic, multi-language static-analysis engine in C11.**
 
-![version](https://img.shields.io/badge/version-0.3.0-blue)
+![version](https://img.shields.io/badge/version-0.7.0-blue)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![core](https://img.shields.io/badge/core-C11-555.svg)
 ![languages](https://img.shields.io/badge/languages-15%20packs-orange)
-![rules](https://img.shields.io/badge/rules-OC001%E2%80%93OC011-yellow)
-![tests](https://img.shields.io/badge/ctest-38%2Fcell%20%C2%B7%204%20cells-success)
+![rules](https://img.shields.io/badge/rules-OC001%E2%80%93OC041-yellow)
+![tests](https://img.shields.io/badge/ctest-51%20%2F%2051-success)
 ![determinism](https://img.shields.io/badge/reports-byte%2Dstable-9cf)
+![built with AI](https://img.shields.io/badge/built%20with-AI%20assistance-blueviolet)
 
 ![author](https://img.shields.io/badge/author-Tamer%20Osman-blue)
 
 **Author:** [Tamer Osman](https://github.com/tamer4osman)
 
+> **Transparency:** OmniCheck was **created with the help of artificial intelligence** — under human-owned specs and a full deterministic gate at every wave. What that means precisely: [Built with AI](#built-with-ai).
+
 ---
 
 ## What is OmniCheck? A Deterministic Static Analysis Tool
 
-OmniCheck is a **C11 static analysis engine** that produces **byte-stable**, **reproducible** reports. Unlike traditional linters that rely on heuristics or machine learning, OmniCheck uses **tree-sitter parsing** and **graph traversal** to raise deterministic facts from your code. It works across **15 languages** (JavaScript, TypeScript, Python, Go, Java, C#, Rust, Ruby, PHP, C, C++, Kotlin, Swift, Scala, TSX) and checks for **11 types of code issues** with consistent results—every time you run it.
+OmniCheck is a **C11 static analysis engine** that produces **byte-stable**, **reproducible** reports. Unlike traditional linters that rely on heuristics or machine learning, OmniCheck uses **tree-sitter parsing** and **graph traversal** to raise deterministic facts from your code. It works across **15 languages** (JavaScript, TypeScript, Python, Go, Java, C#, Rust, Ruby, PHP, C, C++, Kotlin, Swift, Scala, TSX) and checks for **41 rule-checked issue types (OC001–OC041)** with consistent results—every time you run it.
 
 ---
 
@@ -33,7 +36,7 @@ You're a developer who's already seen your codebase change under you. An AI wrot
 **OmniCheck is a deterministic static analysis tool.** It builds the same report every single time, on every machine. Run it today, run it on your team's CI server, run it six months from now—same bytes, same findings. No AI guesses in the verdict path. No heuristics that "interpret context." Just the facts, raised from code.
 
 **Multi-language static analysis across 15 languages:**  
-You code in JavaScript, TypeScript, or Python? We parse them the same way—by turning your code into a map of nodes and leaves, not by training neural nets. We walk that map to find 11 clear facts:
+You code in JavaScript, TypeScript, or Python? We parse them the same way—by turning your code into a map of nodes and leaves, not by training neural nets. We walk that map to raise clear, deterministic facts. The founding eleven of the [OC001–OC041 registry](#the-rule-registry):
 
 - **OC001**: Functions that grew too long (>60 lines, default)  
 - **OC002**: `TODO`, `FIXME`, `HACK` markers left in comments  
@@ -84,6 +87,7 @@ every verdict, the adviser only reorders attention.
 18. [Documentation map](#documentation-map)
 19. [License](#license)
 20. [Author](#author)
+21. [Built with AI](#built-with-ai)
 
 ---
 
@@ -91,7 +95,7 @@ every verdict, the adviser only reorders attention.
 
 Classic linters mix three concerns in one blob: *what is true* (structural facts), *how bad is it* (severity) and *what to look at first* (attention). OmniCheck **separates them hard**:
 
-- **Truth is structural.** Every rule (OC001–OC011) is **intent-blind** and **deterministic** — it fires on a structurally true statement ("this function spans 74 lines", "this pinned dependency is in the OSV snapshot") or it does not fire. There are no heuristics, no entropy guesses, no regex free-styling, and **no AI in the judgment path**.
+- **Truth is structural.** Every rule (OC001–OC041) is **intent-blind** and **deterministic** — it fires on a structurally true statement ("this function spans 74 lines", "this pinned dependency is in the OSV snapshot") or it does not fire. There are no heuristics, no entropy guesses, no regex free-styling, and **no AI in the judgment path**.
 - **Severity is fixed by the registry.** Rules never up- or downgrade themselves based on "context".
 - **Attention is delegated, opt-in, and revocable.** The OmniDecide sidecar may *rank* findings for the reader, but it can never delete, invent, re-severitify or redefine one. If the sidecar is missing, broken, slow or lying, the scan **fails open** and continues unranked.
 
@@ -199,6 +203,10 @@ listed in `parse_errors` (with `error_nodes`, `first_line`, `first_column`)
 and counted in `meta.files_with_parse_errors` — a broken file can never
 yield a silent exit-0 run.
 
+Every finding answers "why?" on the CLI: `oc explain OC001` renders the
+rule card (what it detects, why it matters, how to fix it — including the
+honest policy key when the budget itself is the wrong part).
+
 ### 3. Rank findings with the OmniDecide sidecar (opt-in)
 
 ```sh
@@ -228,6 +236,30 @@ node npm/bin/oc-shim.js --version   # npm shim: OC_BIN | bin/native/oc | platfor
 
 ---
 
+### 6. Configure once, ship the findings, gate on what's new
+
+```sh
+# one committed config, then bare invocations (discovery walks the CWD upward)
+oc init --preset balanced
+oc check .
+
+# findings inline in the GitHub PR (Code Scanning) or the VS Code SARIF viewer
+oc check . --format sarif
+
+# adopt without drowning: pin today's state, then only NEW findings gate
+oc baseline . --out .omnicheck-baseline.json
+oc check . --baseline .omnicheck-baseline.json
+
+# the release ritual: the honest ledger (determinism + pins + receipts + ratchet)
+oc gate . --baseline .omnicheck-baseline.json
+```
+
+`oc init --preset strict|balanced|legacy` writes the pinned starter budgets;
+unknown config keys and corrupt artifacts refuse loud (the explicit command
+line always wins). The baseline is a pinned, byte-deterministic artifact —
+Sonar calls this "new code period"; here it is a hash-addressed file the gate
+verifies.
+
 ## CLI reference
 
 Every command shares one pipeline (`oc_scan_run`), so LSP and MCP findings are
@@ -237,13 +269,23 @@ byte-identical to a plain `oc check` for the same inputs.
 
 | Command | What it does | Key options | Exit codes |
 | --- | --- | --- | --- |
-| `oc check [paths...]` | **The analyzer.** Discovers, parses, resolves, runs OC001–OC011 and prints the deterministic report (`omnicheck.report/v0`) as JSON or grouped human text | `--packs-dir`, `--config K=V` (repeatable), `--coverage FILE` (repeatable), `--osv-snapshot FILE`, `--triage`, `--fail-on info\|warn\|error`, `--format json\|human` | `0` clean · `1` findings ≥ `--fail-on` · `2` tool error / parse errors |
+| `oc check [paths...]` | **The analyzer.** Discovers, parses, resolves, runs OC001–OC041 and prints the deterministic report (`omnicheck.report/v0`) as JSON or grouped human text | `--packs-dir`, `--config K=V` (repeatable), `--coverage FILE` (repeatable), `--osv-snapshot FILE`, `--triage`, `--fail-on info\|warn\|error`, `--format json\|human` | `0` clean · `1` findings ≥ `--fail-on` · `2` tool error / parse errors |
 | `oc graph [paths...]` | **Graph dump.** Emits the unified graph as JSON — file/function/class/variable nodes, import edges; function nodes carry `complexity`, plus `coverage_pct`/`crap` when coverage is composed | `--packs-dir`, `--coverage FILE` | `0` / `2` |
 | `oc packs [--packs-dir DIR]` | **Registry dump.** Lists every loaded language pack exactly as registered (schema, id, grammar, extensions, entry points, enabled passes) | `--packs-dir` | `0` / `2` |
 | `oc lsp [--packs-dir DIR]` | **Editor integration.** LSP 3.17 server over stdio — publishes diagnostics and serves document symbols from the same scan pipeline | `--config K=V` | server loop |
 | `oc mcp [--packs-dir DIR]` | **Agent integration.** MCP tools server over stdio (`scan`, `findings`, `rules`) so AI assistants consume the same deterministic findings | `--config K=V` | server loop |
 | `oc compat --baseline DIR --current DIR` | **Breaking-change gate.** Diffs the public surface of two analysis roots (signature changes + removals); prints `omnicheck.compat_report/v1` and exits 1 on `BREAKING` | `--packs-dir` | `0` SAFE · `1` BREAKING · `2` tool error |
 | `oc mutate [paths...] --test-cmd CMD` | **Mutation engine.** Generates operator mutants, runs the test suite per mutant, reports survivors (content-hash verdict cache) | `--test-cmd CMD` (required), `--timeout S` (default 30), `--cache FILE`, `--coverage FILE`, `--max-mutants N` | `0` all killed · `1` mutants survived · `2` tool error |
+| `oc diff --baseline R1.json --current R2.json` | **Report diff.** Compares two scan reports by finding fingerprint: introduced / resolved / persistent (the SPRINT-24 semantic stage re-scores the introduced set when the kernel is embedded); prints `omnicheck.reportdiff/v0` | `--semantic` | `0` · `2` |
+| `oc pin create \| list \| replay` / `oc replay --id` | **Decision spine.** Pins one OmniDecide decision and replays it exactly (`omnicheck.spine/v0` store; the deterministic listing never reorders) | `--request JSON`, `--class C`, `--spine-file F`, `--id PIN` | `0` · `2` |
+| `oc brain create\|record\|advise\|merge\|...` | **Advisory memory.** The brain store (`omnicheck.brain.*/v0`): record outcomes (dual-grain: message + fingerprint), advise on a report, merge two stores deterministically, list/discard entries | `--brain-file F`, `--report R.json`, `--outcome O`, `--fingerprint FP`, `--left/--right/--out` | `0` · `1` · `2` |
+| `oc suppress add --report R --fingerprint FP --reason TEXT` | **Dismissal receipt.** Pins a suppression receipt into the spine store through the real kernel (`omnicheck.spine.suppress/v0`); every silence carries a receipt that replays | `--spine-file F` | `0` · `2` |
+| `oc gate [paths...] [check flags]` | **The decision ledger.** Runs the pipeline TWICE, proves byte determinism, replays every spine pin, verifies the suppression receipts, and — with `--baseline F` — fails honestly when any finding lies beyond the ratchet; everything hashed into `omnicheck.evidence/v0` | `--spine-file F`, `--triage-brain`, `--baseline F`, plus every check flag | `0` all verified · `1` gate failure · `2` tool error |
+| `oc roadmap --report R [--brain-file B] [--churn-file C]` | **The fix order.** Fuses severity + churn snapshot + dual-grain experience with the published weights (0.5/0.3/0.2) into `omnicheck.roadmap/v0`; every item carries its components (`--explain N` adds the why) | `--report R`, `--brain-file B`, `--churn-file C`, `--explain N` | `0` · `2` |
+| `oc pin replay --all [--spine-file F]` | **Upgrade non-betrayal.** Replays EVERY pin under the running build (`omnicheck.spine.replayall/v0`); exit 1 on any mismatch | `--spine-file F` | `0` · `1` · `2` |
+| `oc explain <ID> \| --list` | **The rule cards.** The pinned WHAT / WHY / HOW-TO-FIX prose for every registered rule (`omnicheck.rulecard/v0`), human and JSON renders, byte-deterministic | `--format json\|human` | `0` · `2` |
+| `oc init [--preset strict\|balanced\|legacy] [--force]` | **The starter config.** Writes `.omnicheck.json` (`omnicheck.config/v0`) with pinned preset budgets; check/gate/graph/packs discover it from the CWD upward; the explicit flag always wins; unknown keys and wrong schemas refuse loud | `--preset P`, `--force` | `0` · `2` |
+| `oc baseline [paths...] --out FILE` | **The ratchet artifact.** One scan, the sorted fingerprint set (`omnicheck.baseline/v0`, byte-deterministic); `oc check --baseline F` and `oc gate --baseline F` gate on NEW findings only — adopt without drowning; a missing or corrupt artifact fails closed | `--out FILE` (required), check flags | `0` · `2` |
 | `oc --version` / `oc --help` | Build identity / usage text | — | `0` |
 
 ### Shared options
@@ -251,6 +293,9 @@ byte-identical to a plain `oc check` for the same inputs.
 | Option | Applies to | Meaning |
 | --- | --- | --- |
 | `--packs-dir DIR` | all scan-facing commands | language pack directory (default: `$OC_PACKS_DIR` or `./packs`) |
+| `--baseline F` | check, gate | the baseline ratchet artifact (`omnicheck.baseline/v0`): baselined findings are annotated and skip the exit policy (check) or fail the gate on a NEW finding; missing/corrupt F fails closed (exit 2) |
+| `--out FILE` | baseline | the artifact destination |
+| `.omnicheck.json` | check, gate, graph, packs | the project config (`omnicheck.config/v0`) discovered from the CWD upward: `packs_dir`, `fail_on`, `policy`; written by `oc init`; unknown keys refuse loud; the explicit flag wins |
 | `--config K=V` | check, lsp, mcp | pass option, repeatable — see the [rule configuration keys](#rule-configuration-keys) |
 | `--coverage FILE` | check, graph, mutate | compose a coverage report; repeatable; enables OC007, the CRAP leaderboard and graph coverage fields |
 | `--format json\|human` | check | `json` (default) is the byte-stable contract; `human` renders the grouped text report |
@@ -266,6 +311,9 @@ byte-identical to a plain `oc check` for the same inputs.
 | `OC004.max_complexity` | `15` | cyclomatic-complexity threshold |
 | `OC007.max_crap` | `30` | CRAP hotspot threshold (coverage-sensitive) |
 | `OC008.min_block` | `10` | minimum normalized block for duplicate-code |
+| `OC022.max_depth` | `4` | control-flow nesting-depth threshold (the self-scan gate holds 6) |
+| `OC023.max_params` | `5` | parameter-list threshold (the self-scan gate holds 9) |
+| `OC024.max_complexity` | `15` | cognitive-complexity threshold (the OC004 symmetry; the self-scan gate holds 32) |
 
 ### Environment variables
 
@@ -294,33 +342,36 @@ in [The external boundary](#the-external-boundary).
 
 | Component | Files | Lines of code |
 | --- | ---: | ---: |
-| `src/` implementation (excl. passes) | 31 | 22,089 |
-| `src/passes/` built-in rules (11) | 11 | 927 |
-| `include/oc/` public C11 API | 27 | 2,263 |
-| `tools/` provider, auditor, mock | 4 | 1,074 |
-| `tests/` suites (fixtures excluded) | 36 | 16,183 |
-| `scripts/` acceptance + packaging + screenshot pipeline | 48 | 15,732 |
-| `packs/` declarative language packs (15) | 15 | 416 |
+| `src/` implementation (excl. passes) | 49 | 37,492 |
+| `src/passes/` built-in rules (41) | 41 | 4,762 |
+| `include/oc/` public C11 API | 40 | 3,425 |
+| `tools/` provider, auditor, mock | 4 | 1,076 |
+| `tests/` suites (fixtures excluded) | 49 | 21,687 |
+| `scripts/` acceptance + packaging + screenshot pipeline | 48 | 15,832 |
+| `packs/` declarative language packs (15) | 15 | 815 |
 | `templates/` CI gate templates | 3 | 194 |
-| **Total first-party** | **200** | **60,980** |
+| **Total first-party** | **249** | **85,283** |
 
 ```mermaid
-pie title OmniCheck first-party code distribution (60,980 LOC)
-    "src implementation" : 22089
-    "public API headers" : 2263
-    "analysis passes (11 rules)" : 927
-    "tools: provider, auditor, mock" : 1074
-    "test suites" : 16183
-    "acceptance + packaging scripts" : 15732
-    "declarative language packs" : 416
+pie title OmniCheck first-party code distribution (85,283 LOC)
+    "src implementation" : 37492
+    "public API headers" : 3425
+    "analysis passes (41 rules)" : 4762
+    "tools: provider, auditor, mock" : 1076
+    "test suites" : 21588
+    "acceptance + packaging scripts" : 15825
+    "declarative language packs" : 800
     "CI gate templates" : 194
 ```
 
 Headline counts:
 
-- **11 analysis rules** (OC001–OC011), **7 CLI commands**, **6 published
+- **41 analysis rules** (OC001–OC041), **14 CLI commands**, **8 published
   `omnicheck.*` JSON schemas** (`report/v0`, `pack/v0`, `compat_report/v1`,
-  `mutation_report/v0`, `mutation_cache/v0`, `osv_snapshot/v0`)
+  `mutation_report/v0`, `mutation_cache/v0`, `osv_snapshot/v0`,
+  `reportdiff/v0`, `spine/v0`) plus the SPRINT-28 decision-tier documents
+  (`roadmap/v0`, `churn/v0`, `evidence/v0`, the `spine.suppress/replayall`
+  receipts and the `brain.*` store documents)
 - **15 languages** registered across **14 vendored grammar trees** (the
   TypeScript repo ships the `typescript` and `tsx` grammars from one source
   tree): JavaScript, TypeScript, TSX, Python, Go, Java, C#, Rust, Ruby, PHP,
@@ -395,7 +446,7 @@ flowchart TD
     PARSER --> GRAPH["unified graph<br/>file / function / class / variable nodes<br/>imports edges, comment docs, complexity"]
     GRAPH --> RESOLVE["import resolution<br/>JS family: relative + tsconfig paths (v2/v3)<br/>per-language family: v1-go … v1-scala"]
     RESOLVE --> CTX["analysis context<br/>coverage, surface, duplication index"]
-    CTX --> PASSES["analysis passes OC001-OC011<br/>pure, intent-blind, deterministic"]
+    CTX --> PASSES["analysis passes OC001-OC036<br/>pure, intent-blind, deterministic"]
     PASSES --> TRIAGE{"--triage and<br/>OC_OMNIDECIDE_BIN set?"}
     TRIAGE -->|"yes: one JSON line in, one out"| OD["OmniDecide sidecar<br/>rank-only, fail-open, budgeted"]
     TRIAGE -->|"no (default)"| SORT
@@ -433,7 +484,7 @@ graph LR
     SCAN --> PARSER["parser.c / parser_ts.c<br/>backend seam"]
     PARSER --> TS[("tree-sitter runtime<br/>14 grammar trees<br/>15 languages (vendored)")]
     SCAN --> GRAPHM["graph.c<br/>nodes, edges, docs"]
-    SCAN --> PASSM["pass.c + passes/*.c<br/>OC001-OC011"]
+    SCAN --> PASSM["pass.c + passes/*.c<br/>OC001-OC036"]
     SCAN --> TRIAGE["triage.c<br/>sidecar client + guardrails"]
     SCAN --> SUPPLY["supply.c<br/>OSV snapshot, secrets"]
     SCAN --> REPORT["report.c<br/>JSON + human writers"]
@@ -542,10 +593,42 @@ table from the code and fails the M5 docs gate if it drifts):
 | OC009 | dep-vuln | error | pinned dependency matches the vendored OSV snapshot (unpinned: warn; ranges never guessed) |
 | OC010 | licence | warn | manifest declares no licence |
 | OC011 | secret-pattern | error | credential-shaped pattern in source (AWS AKIA, PEM, GitHub `ghp_`, Slack `xox`; generic secret-name: warn) |
+| OC012 | unused-dependency | warn | manifest declares a dependency no import record uses (the per-ecosystem matching policy: npm `@scope/name` roots, rust crate anchors, ruby require normalization, php PSR-4 bridge; lock files never count) |
+| OC013 | missing-dependency | warn | an import names a package neither declared in the manifest nor on the fixed stdlib table (npm/rust/ruby/php; relative, internal and project-self imports exempt) |
+| OC014 | unreachable-statement | warn | a statement follows a terminator (`return`/`break`/`continue`/`throw`/`goto`/`exit`) in the same block; the jump-target label reopens reachability |
+| OC015 | self-reference | warn | self-assignment (`x = x`) or self-equality (`x == x`); the `x != x` NaN idiom is the documented boundary |
+| OC016 | duplicate-condition | warn | an `else if` chain repeats a condition text, or two `case` labels carry the same literal |
+| OC017 | unparenthesized-assignment-condition | warn | an `if`/`while` condition carries an unparenthesized assignment (nine packs; python's walrus, ruby's idiom and the compile-error packs exempt) |
+| OC018 | insecure-api-call | error | a call on the fixed per-language table (`eval`, `new Function`, weak digests, disabled TLS verification); aliased imports evade the table |
+| OC019 | commented-out-code | warn | a comment's stripped body trial-parses clean AND carries code-shaped nodes (≥ 2 statements or ≥ 1 declaration) |
+| OC020 | stale-doc-param | warn | a doc block directly above a function names a parameter the signature does not declare (`@param`/`:param`/`\param`; python reads the docstring) |
+| OC021 | missing-doc-export | warn | an exported (surface) function or method carries no comment in the gap above its definition (the python docstring is the doc claim) |
+| OC022 | deep-nesting | warn | control-flow nesting depth exceeds `OC022.max_depth` (default 4) inside one function |
+| OC023 | long-parameter-list | warn | a function/method declares more than `OC023.max_params` parameters (default 5) |
+| OC024 | cognitive-complexity | warn | cognitive complexity above `OC024.max_complexity` (default 15): the Sonar increments (+1 base, +nesting for nested control flow, +1 per else/elif/catch/\|\|/&& chain break) |
+| OC025 | identical-operands | warn | a relational/logical operator (`<`, `<=`, `>`, `>=`, `&&`, `\|\|`) carries identical normalized operands on both sides (`x < x`); the equality spellings are OC015's fact (cppcheck sameExpressionOnBothSides, Sonar S1764) |
+| OC026 | boolean-ternary | warn | a ternary returns boolean literals on both branches (`c ? true : false`) — the expression IS the condition (ESLint no-unneeded-ternary); the `1`/`0` idiom and the if-expression languages (go/rust/ruby/kotlin/scala) stay out |
+| OC027 | literal-condition | warn | an if/elif condition is a bare literal (`if (1)`, `if (true)`) — the branch is decided at parse time (Sonar S2529); `while (true)` and the C `do-while(0)` macro discipline never fire |
+| OC028 | boolean-literal-comparison | warn | a comparison tests against the `true`/`false` literal (`x == true`) — the literal side decides nothing (Sonar S1125); `0`/`1` and the identical-operand case stay out |
+| OC029 | float-equality | warn | an equality test compares against a float literal (`d == 1.5`) — binary floating point rounds (Sonar S1244); the text shape (`.`/exponent/`f` suffix) is the fact, integers never fire |
+| OC030 | empty-block | warn | a control-construct body (if/else/while/for/catch) holds no statement and no comment (Sonar S108) — a container whose span carries a comment is the declared intent and stays silent; switch arms are the fallthrough idiom |
+| OC031 | identical-branches | warn | an if and its else branch carry identical body text — the condition selects nothing (Sonar S1871); the else-if chain is OC016's fact; kotlin/swift (no alternative field) stay out |
+| OC032 | switch-default-missing | warn | a switch statement carries no default arm (Sonar S131, gcc -Wswitch-default) — per-grammar default classification (value-field absence, the default_case/switch_default/default_statement kinds, the childless java label, the expression-less c-sharp section); match/case wildcard or compiler-exhaustive grammars stay out |
+| OC033 | unused-local | warn | a local declaration whose name is never mentioned again inside its enclosing definition — zero later occurrences, the strongest form of the fact (Sonar S1481); parameters are OC023's neighbor |
+| OC034 | shadowed-local | warn | a name declared in a nested block is already declared in a strictly-enclosing block of the same definition (Sonar S1117) — c/cpp disable it (the reused loop-index idiom), python/ruby/php disable it (their nested-block assignment rebinds; no block scoping) |
+| OC035 | duplicate-import | warn | the same import/include record appears twice in one file, whitespace-normalized, anchored at the second occurrence — the c/cpp packs disable it (the X-macro re-include boundary) |
+| OC036 | duplicate-string-literal | warn | the same string literal appears `OC036.min_count` (default 3) or more times, each at least `OC036.min_length` (default 15) chars (Sonar S1192's knobs) — initializer-table elements and concat fragments are the data-table boundary |
+| OC037 | proven-null-deref | warn | a dereference of a local whose last straight-line write is the null fact (the Infer null-deref family); the proof survives reads and dies on any other write, `&addr` or `x++`; `sizeof` operands are unevaluated (ISO C 6.5.3.4) |
+| OC038 | dead-store | warn | a stored value (plain assignment or declaration initializer) overwritten before any read (Sonar S1854); reads include compound assignments and increments; alternative arms, loop entries, jump targets and undeclared (global/param) targets stay out of the proof |
+| OC039 | switch-fallthrough | warn | a switch arm whose last statement is a plain statement — control provably reaches the next arm (Sonar S131); the stacked-case idiom, the fallthrough doc-comment and control-construct tails stay silent |
+| OC040 | assignment-in-call-arg | warn | a plain assignment nested in a call's argument subtree (MISRA C 2012 Rule 13.4, Sonar S1121); the python kwarg/walrus shapes are the documented absence, the ruby pack disables it |
+| OC041 | identifier-convention | warn | a function name whose character shape contradicts the grammar's declared convention (Sonar S100) — the char-class classifier, the accepted set carries the constructor/export idioms, `OC041.function_shape` overrides |
 
 Every rule is intent-blind and deterministic. Supply-chain rules (OC009–OC011)
 run on manifests and raw sources through the same registry as the code rules —
-there is no second judgment path.
+there is no second judgment path. The SPRINT-27 rules walk the kept parse tree
+of every cleanly parsed file (`oc/syn.h`, the syntax-fact channel) and the
+comment channel; a recovered tree is never shape-analyzed.
 
 ---
 
@@ -556,7 +639,10 @@ grammar, extensions, entry-point globs and the enabled pass list. Adding a
 language = vendor its grammar at a dual-source-proven pin, add one descriptor
 entry in `src/parser_ts.c`, write a `pack.json`. **No tool code changes;
 passes are language-agnostic by construction** — which is why every pack below
-ships the full OC001–OC011 set.
+ships the full SPRINT-27 rule set (the dependency pair OC012/OC013 only
+where an honest manifest mapping exists — ts-js, rust, ruby, php — and the
+parenthesization rule OC017 only where the construct can express itself;
+every other rule runs on all fifteen packs).
 
 ### The 15-language capability matrix
 
@@ -609,7 +695,7 @@ flowchart LR
         P2["grammar: python"]
         P3["extensions: .py"]
         P4["entry_points: globs + shebang"]
-        P5["enabled_passes: OC001..OC011"]
+        P5["enabled_passes: OC001..OC036"]
     end
     subgraph GRAM["vendored grammar"]
         G1["tree-sitter-python<br/>pinned ref"]
@@ -641,7 +727,7 @@ analysis". Ambiguity fails open (NULL bind), externals stay unresolved.
 | v1-rust | Rust | mod-tree (`mod name;` → module file by stem rule) + use-tree (crate/self/super anchors with item-reading pop ladder) | external crate heads stay unresolved — no Cargo read by the resolver |
 | v1-ruby | Ruby | `require_relative` against the requiring file's directory; bare requires through the two documented load-root conventions | the Gemfile decoy discipline: gem names never resolve to files |
 | v1-php | PHP | `use` declarations through the composer.json PSR-4/PSR-0 mapping of the analysis root (longest prefix); require/include with the exact-one-static-string guard | dynamic/variable requires stay unresolved |
-| v1-c / v1-cpp | C, C++ | quoted includes against the including file's directory; the approved `.h` content-sniff + project-root routing treatment (header_routing report block) | system includes and macro paths stay unresolved/recorded |
+| v1-c / v1-cpp | C, C++ | quoted includes against the including file's directory, then the analysis-root probing (`<root>/<p>`, `<root>/include/<p>`, command-line root order); the approved `.h` content-sniff + project-root routing treatment (header_routing report block) | system includes and macro paths stay unresolved/recorded |
 | v1-kotlin / v1-scala | Kotlin, Scala | **declared-fact**: imports resolve against RECORDED package clauses + top-level declaration names of the analyzed set; wildcard fan-out; single requires the declared symbol; Scala adds the selector-expanding channel (`{A, B}` → one record per selector, both `_` and `*` normalize to `.*`) | the ambiguous member shape keeps a NULL bind; nothing guessed from directories or manifests |
 | v1-swift | Swift | declared-fact module channel + Package.swift declared `(target, path)` hints as compilation TARGETS; `#if` directives flattened | files outside every declared target stay module-less — never import targets |
 
@@ -732,6 +818,73 @@ Pick deliberately; the interactive default is a design decision, not a gap:
   its request, exiting 2 on model mismatch, ambiguous ids, confidence mismatch
   (4 decimals), broken rank monotonicity or rank-sequence violations.
 
+### The decision ledger (SPRINT-28)
+
+The kernel's three memories become a **closed, replayable decision loop**:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as oc check (deterministic report)
+    participant K as OmniDecide kernel
+    participant H as the human triager
+    participant B as the brain (experience)
+    participant P as the spine (receipts)
+    S->>K: rank the findings (fixed instruction)
+    K-->>S: triage_rank + confidence (rank-only)
+    S->>H: the ranked report (--triage-brain adds the experience-adjusted order)
+    H->>B: oc brain record (one verdict, TWO grains: message + fingerprint)
+    H->>P: oc suppress add (a dismissal receipt that replays)
+    Note over B,P: merge stores across machines (deterministic federation)
+    S->>P: oc check --spine-gate (every receipt REPLAYED under the running kernel)
+    S->>H: suppressed findings annotated -- never deleted
+    Note over S: oc gate = the ledger: determinism + spine + receipts + advisory, all hashed
+```
+
+- **Dual-grain brain** — one human verdict writes two kernel entries (the
+  message grain, the legacy key; the fingerprint grain, the sibling
+  identity). advise blends them with the published fixed weights
+  (0.6 fingerprint + 0.4 message); legacy stores advise unchanged.
+- **Deterministic federation** — `oc brain merge --left A --right B --out C`
+  replays the counts through the kernel's own write primitive; per-key
+  counts sum exactly, the EMA re-derives by replay, and no ML product can
+  merge two trained models this way.
+- **Spine-gated suppression** — `oc check --spine-gate` annotates findings
+  whose dismissal receipt replays exact/semantic/foreign; only
+  verified-suppressed findings are skipped by `--fail-on`, the report keeps
+  every finding, and a tampered receipt loses the benefit instead of
+  silently silencing anything.
+- **The decision ledger** — `oc gate` proves the run's honesty in one
+  `omnicheck.evidence/v0` artifact: byte determinism (double scan), the
+  full spine replay (any mismatch fails), receipt verification (orphans
+  counted, never hidden) and the advisory determinism, with the sha256 of
+  every artifact. "Deterministic" becomes a per-run verifiable claim.
+- **The roadmap** — `oc roadmap` fuses severity (1.0/0.6/0.3), the churn
+  snapshot (`omnicheck.churn/v0`, pinned by `scripts/gen_churn.py` at a
+  recorded HEAD; the engine never runs git) and the dual-grain experience
+  with the published weights (0.5/0.3/0.2); every item carries its
+  components — a table of WHY, not a bare list.
+- **Upgrade non-betrayal** — `oc pin replay --all` re-derives every pinned
+  decision under the running build and exits 1 on any mismatch; upgrading
+  can never silently reshuffle what the team decided.
+- **The rule cards** — `oc explain OC019` answers "why did this fire and
+  how do I fix it" from a pinned 24-card table (`omnicheck.rulecard/v0`);
+  every card names the honest policy key, never a silence.
+- **Configure once** — `.omnicheck.json` (`omnicheck.config/v0`, written
+  by `oc init`) discovers from the CWD upward; unknown keys refuse loud;
+  the explicit command line always wins — CI invocation is just
+  `oc check .`.
+- **The reproducible SARIF** — `oc check --format sarif` speaks SARIF
+  2.1.0 for GitHub Code Scanning / the VS Code viewer / GitLab with no
+  timestamps, no absolute paths and the fingerprint as
+  `partialFingerprints`: byte-reproducible, which no heuristic scanner
+  can claim.
+- **The baseline ratchet** — `oc baseline` writes the pinned sorted
+  fingerprint artifact (`omnicheck.baseline/v0`); `oc check --baseline`
+  gates only on NEW findings (adopt without drowning) and `oc gate
+  --baseline` fails honestly when anything lies beyond the set; a
+  missing or corrupt artifact fails closed.
+
 **Sibling-identity contract:** fingerprints deliberately exclude line numbers,
 so byte-identical siblings (the same statement twice in one file) share one
 identity and are annotated together; one id behind two different texts is the
@@ -819,6 +972,11 @@ Exit codes stay in {0, 1, 2}; every exit 2 names its parse errors.
 The kernel's own suites run unmodified from the vendored root:
 `odk_smoke_test` (373 checks) + `odk_spine_test` (210 checks) = **583 checks
 green in-repo**, clean under ASan+UBSan+LSan; `test_triage_real` drives the
+real provider when `OMNICHECK_TRIAGE_PROVIDER` is set. **SPRINT-26 close:
+the self-check gate is wired into CI (job `self-scan`) and GREEN -- the
+tool scans its own `src include` tree with ZERO errors, ZERO warnings and
+ZERO parse errors** (46 info findings remain, the triage candidates;
+`--fail-on` defaults to warn). The full record: `docs/SPRINT-26.md`.
 real provider end-to-end in every build cell.
 
 ---
@@ -945,3 +1103,34 @@ their own licenses: MIT (tree-sitter runtime and grammars) and Apache-2.0
 ## Author
 
 [**Tamer Osman**](https://github.com/tamer4osman) — Project creator and maintainer.
+
+---
+
+## Built with AI
+
+OmniCheck was **created with the help of artificial intelligence**. This
+disclosure is stated on purpose: a tool whose entire premise is verifiable
+honesty should model that honesty in its own README. What "created with AI"
+means here — and what it does not mean:
+
+- **How AI was used.** The engine's C11 code, the language packs, the tests,
+  the fixtures and these very documents were authored in AI-assisted
+  development sprints. Every sprint is recorded wave by wave in
+  `docs/SPRINT-*.md`, each wave with the exact gate results that admitted it.
+- **The human owns every decision.** The author directs each sprint and
+  approves every rule's semantic boundary before it is implemented. The AI
+  is the implementer, never the arbiter.
+- **Nothing was trusted on faith.** Every wave landed only behind the full
+  gate: deterministic tests, byte-identical double-run self-scans at the
+  recorded policies, the evidence-ledger `oc gate`, the docs audit and the
+  grammar-table verifier — all re-runnable today (see
+  [Verification and evidence](#verification-and-evidence)).
+- **The gates catch the AI's work — by design.** The sprint ledgers record
+  every finding the dogfood gate raised against the AI-drafted engine:
+  292 catches in SPRINT-30 alone, and every later sprint appends its own
+  ledger to the CHANGELOG. The discipline, not the model, is the quality
+  claim.
+- **No AI in the judgment path.** The shipped analyzer is deterministic
+  C11: no model, no heuristics, no wall-clock in the verdict. "Created with
+  AI" describes how the code was written — never how a finding is decided
+  (see the Why OmniCheck section above).

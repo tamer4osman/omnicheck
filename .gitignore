@@ -23,6 +23,8 @@ __pycache__/
 # Test scratch output
 /tmp/
 *.log
+# CTest scratch directory (CTestCostData.txt etc.), created by ctest runs
+Testing/
 core
 core.*
 # EXCEPT the resolver-v3 fixture mypkg/core.py: its name matches the

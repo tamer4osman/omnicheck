@@ -1,34 +1,60 @@
 {
-  "schema": "omnicheck.pack/v0",
-  "id": "go",
-  "display_name": "Go",
-  "version": "0.3.0",
-  "grammar": "go",
-  "extensions": [
-    ".go"
-  ],
-  "entry_points": [
-    "main.go"
-  ],
-  "build_context": {
-    "goos": "linux",
-    "goarch": "amd64",
-    "compiler": "gc",
-    "cgo": false,
-    "tags": []
-  },
-  "enabled_passes": [
-    "OC001",
-    "OC002",
-    "OC003",
-    "OC004",
-    "OC005",
-    "OC006",
-    "OC007",
-    "OC008",
-    "OC009",
-    "OC010",
-    "OC011"
-  ],
-  "notes": "SPRINT-9 spike, resolver v1-go SPRINT-10, coverage + manifests SPRINT-11, descope closures SPRINT-14 (docs/LANGUAGES.md): all eleven passes enabled. Documented OC005 consequence: at whole-package resolution granularity its verdict set for Go is empty by construction -- the honest outcome, versus guessing name-level usage. Entry points: pack glob main.go plus parsed package_clause (package main). build_context (SPRINT-14, Go.8): the DECLARED deterministic build target for //go:build and // +build constraint evaluation -- a file whose constraint is false under this context leaves the analyzed set and the report meta counts it; this is pack data, not the analysis host. Named function-value assignments are symbols (SPRINT-14, Go.2). OC007 fires only with a go test -coverprofile profile passed via --coverage; OC009 only with a vendored OSV snapshot (ecosystem Go) via --osv-snapshot; OC010 checks the module-root licence file next to each go.mod (go.mod carries no licence field -- docs/LANGUAGES.md Go.6 amendment). Without their inputs they produce nothing and the report meta says so. Passes are pack data, zero tool-code change to flip."
+ "schema": "omnicheck.pack/v0",
+ "id": "go",
+ "display_name": "Go",
+ "version": "0.3.0",
+ "grammar": "go",
+ "extensions": [
+  ".go"
+ ],
+ "entry_points": [
+  "main.go"
+ ],
+ "build_context": {
+  "goos": "linux",
+  "goarch": "amd64",
+  "compiler": "gc",
+  "cgo": false,
+  "tags": []
+ },
+ "enabled_passes": [
+  "OC001",
+  "OC002",
+  "OC003",
+  "OC004",
+  "OC005",
+  "OC006",
+  "OC007",
+  "OC008",
+  "OC009",
+  "OC010",
+  "OC011",
+  "OC014",
+  "OC015",
+  "OC016",
+  "OC017",
+  "OC018",
+  "OC019",
+  "OC021",
+  "OC022",
+  "OC023",
+  "OC024",
+  "OC025",
+  "OC026",
+  "OC027",
+  "OC028",
+  "OC029",
+  "OC030",
+  "OC031",
+  "OC032",
+  "OC033",
+  "OC034",
+  "OC036",
+  "OC035",
+  "OC037",
+  "OC038",
+  "OC040",
+  "OC041"
+ ],
+ "notes": "SPRINT-9 spike, resolver v1-go SPRINT-10, coverage + manifests SPRINT-11, descope closures SPRINT-14 (docs/LANGUAGES.md): all eleven passes enabled. Documented OC005 consequence: at whole-package resolution granularity its verdict set for Go is empty by construction -- the honest outcome, versus guessing name-level usage. Entry points: pack glob main.go plus parsed package_clause (package main). build_context (SPRINT-14, Go.8): the DECLARED deterministic build target for //go:build and // +build constraint evaluation -- a file whose constraint is false under this context leaves the analyzed set and the report meta counts it; this is pack data, not the analysis host. Named function-value assignments are symbols (SPRINT-14, Go.2). OC007 fires only with a go test -coverprofile profile passed via --coverage; OC009 only with a vendored OSV snapshot (ecosystem Go) via --osv-snapshot; OC010 checks the module-root licence file next to each go.mod (go.mod carries no licence field -- docs/LANGUAGES.md Go.6 amendment). Without their inputs they produce nothing and the report meta says so. Passes are pack data, zero tool-code change to flip. SPRINT-27: the rule set opens to 24 -- this pack enables 21 (OC014,OC015,OC016,OC017,OC018,OC019,OC021,OC022,OC023,OC024 of the thirteen new ids); the syntax-fact channel drives OC014-OC024 and the per-language node tables are verified against the vendored node-types.json by scripts/verify_syn_tables.py. SPRINT-30 W2: the comparison tier joins (OC025 identical-operands, OC026 boolean-ternary (the dedicated ternary kinds; go/rust/ruby/kotlin/scala rows are NULL -- their ternary is an if-expression), OC027 literal-condition, OC028 boolean-literal-comparison, OC029 float-equality) -- all five fire where the grammar's binops/assigns/ifs/bools/literals/floats table rows carry the kinds (verified against node-types.json). SPRINT-30 W3: the structure tier joins (OC030 empty-block, OC031 identical-branches, OC032 switch-default-missing) -- enabled where the grammar's bodied/bodies/switches rows carry the kinds; kotlin/swift stay out of OC031 (no alternative field access: the positional read is guess-adjacent) and the six non-C-family grammars stay out of OC032 (match/case/when default semantics differ -- the documented table absence). SPRINT-30 W4: the scope and file tier joins (OC033 unused-local, OC034 shadowed-local, OC035 duplicate-import, OC036 duplicate-string-literal with the OC036.min_count/min_length budgets at the published-noise-safe defaults)."
 }

@@ -12,9 +12,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -25,7 +27,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {
@@ -68,14 +71,13 @@ int main(void) {
         "typedef int (*handler)(void *, size_t);\n"
         "enum color { RED, GREEN = 2, BLUE };\n");
 
-    run("preproc: include channels, macros",
-        "#include <stdio.h>\n"
-        "#include \"local.h\"\n"
-        "#include PREFIX \"extra.h\"\n"
-        "#define MAX 16\n"
-        "#define SQR(x) ((x) * (x))\n"
-        "#ifdef FAST\n"
-        "#endif\n");
+    run("preproc: include channels, macros", "#include <stdio.h>\n"
+                                             "#include \"local.h\"\n"
+                                             "#include PREFIX \"extra.h\"\n"
+                                             "#define MAX 16\n"
+                                             "#define SQR(x) ((x) * (x))\n"
+                                             "#ifdef FAST\n"
+                                             "#endif\n");
 
     run("params: named, unnamed, variadic, fnptr param",
         "void full(int a, char *b);\n"
@@ -102,12 +104,11 @@ int main(void) {
         "    return t || n;\n"
         "}\n");
 
-    run("comments: line, block, doc",
-        "// line comment\n"
-        "/* block\n"
-        "   comment */\n"
-        "/** doc comment */\n"
-        "int x = 1;\n");
+    run("comments: line, block, doc", "// line comment\n"
+                                      "/* block\n"
+                                      "   comment */\n"
+                                      "/** doc comment */\n"
+                                      "int x = 1;\n");
 
     printf("TOTAL has_error count: %u\n", g_errs);
     return 0;

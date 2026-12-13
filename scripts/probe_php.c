@@ -14,9 +14,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -27,7 +29,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {
@@ -86,52 +89,49 @@ int main(void) {
         "  public function id(): int { return $this->i; }\n"
         "};\n");
 
-    run("decisions",
-        "<?php\n"
-        "function d($x, $y, $items) {\n"
-        "  if ($x > 0) { $a = 1; } elseif ($x == 0) { $a = 2; } else { $a = 3; }\n"
-        "  if ($y) $a += 1;\n"
-        "  while ($x < 10) { $x += 1; }\n"
-        "  do { $x += 1; } while ($x < 20);\n"
-        "  for ($i = 0; $i < 3; $i++) { $a += $i; }\n"
-        "  foreach ($items as $k => $v) { $a += $v; }\n"
-        "  switch ($x) {\n"
-        "    case 0:\n"
-        "    case 1:\n"
-        "      $a += 1;\n"
-        "      break;\n"
-        "    default:\n"
-        "      $a += 2;\n"
-        "  }\n"
-        "  $m = match(true) {\n"
-        "    $x > 100 => 'big',\n"
-        "    $x > 10 => 'mid',\n"
-        "    default => 'small',\n"
-        "  };\n"
-        "  try { $a += intdiv($a, $x); }\n"
-        "  catch (TypeError | ValueError $e) { $a = 0; }\n"
-        "  catch (Throwable) { $a = -1; }\n"
-        "  finally { $a += 0; }\n"
-        "  $b = $x && $y || $a ? 1 : 2;\n"
-        "  $c = $x and $y or $a;\n"
-        "  $e2 = $x ?: 'd';\n"
-        "  $f = $x ?? $y;\n"
-        "  throw new RuntimeException('x');\n"
-        "}\n");
+    run("decisions", "<?php\n"
+                     "function d($x, $y, $items) {\n"
+                     "  if ($x > 0) { $a = 1; } elseif ($x == 0) { $a = 2; } else { $a = 3; }\n"
+                     "  if ($y) $a += 1;\n"
+                     "  while ($x < 10) { $x += 1; }\n"
+                     "  do { $x += 1; } while ($x < 20);\n"
+                     "  for ($i = 0; $i < 3; $i++) { $a += $i; }\n"
+                     "  foreach ($items as $k => $v) { $a += $v; }\n"
+                     "  switch ($x) {\n"
+                     "    case 0:\n"
+                     "    case 1:\n"
+                     "      $a += 1;\n"
+                     "      break;\n"
+                     "    default:\n"
+                     "      $a += 2;\n"
+                     "  }\n"
+                     "  $m = match(true) {\n"
+                     "    $x > 100 => 'big',\n"
+                     "    $x > 10 => 'mid',\n"
+                     "    default => 'small',\n"
+                     "  };\n"
+                     "  try { $a += intdiv($a, $x); }\n"
+                     "  catch (TypeError | ValueError $e) { $a = 0; }\n"
+                     "  catch (Throwable) { $a = -1; }\n"
+                     "  finally { $a += 0; }\n"
+                     "  $b = $x && $y || $a ? 1 : 2;\n"
+                     "  $c = $x and $y or $a;\n"
+                     "  $e2 = $x ?: 'd';\n"
+                     "  $f = $x ?? $y;\n"
+                     "  throw new RuntimeException('x');\n"
+                     "}\n");
 
-    run("include/require constructs + unquoted decls",
-        "<?php\n"
-        "require 'vendor/autoload.php';\n"
-        "require_once __DIR__ . '/x.php';\n"
-        "include 'a.php';\n"
-        "include_once 'b.php';\n"
-        "class WithHtml {};\n");
+    run("include/require constructs + unquoted decls", "<?php\n"
+                                                       "require 'vendor/autoload.php';\n"
+                                                       "require_once __DIR__ . '/x.php';\n"
+                                                       "include 'a.php';\n"
+                                                       "include_once 'b.php';\n"
+                                                       "class WithHtml {};\n");
 
-    run("html-mixed file",
-        "<html><body>\n"
-        "<p><?= $x ?></p>\n"
-        "<?php if ($ok) { echo '<b>yes</b>'; } ?>\n"
-        "</body></html>\n");
+    run("html-mixed file", "<html><body>\n"
+                           "<p><?= $x ?></p>\n"
+                           "<?php if ($ok) { echo '<b>yes</b>'; } ?>\n"
+                           "</body></html>\n");
 
     printf("TOTAL files with parse errors: %u\n", g_errs);
     return 0;

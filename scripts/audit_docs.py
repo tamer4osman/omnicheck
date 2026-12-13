@@ -47,8 +47,12 @@ def derive_rules():
 def derive_cli_commands():
     src = read("src/cli/main.c")
     # Commands live inside the usage STRING literal: "  oc check ...\n"
+    # SPRINT-28: the audit counts what ships -- the decision-tier
+    # commands join the derivation (brain/pin/replay shipped earlier
+    # unaudited; suppress/gate/roadmap ship now).
     return sorted(set(re.findall(
-        r'"\s*oc\s+(check|graph|packs|lsp|mcp|compat|mutate)\b', src)))
+        r'"\s*oc\s+(check|graph|packs|lsp|mcp|compat|diff|mutate|brain|pin|'
+        r'replay|suppress|gate|roadmap|explain|init|baseline)\b', src)))
 
 
 def derive_schemas():

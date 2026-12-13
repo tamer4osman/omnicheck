@@ -15,9 +15,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -28,7 +30,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {

@@ -15,9 +15,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -28,7 +30,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {
@@ -73,7 +76,8 @@ int main(void) {
         "inline fun hook(block: () -> Unit) { block() }\n"
         "fun abstractish(): Int  /* declaration w/o body in an open context */\n");
 
-    run("classes: primary/secondary ctor, init, companion, nested, modifiers, data/abstract members",
+    run("classes: primary/secondary ctor, init, companion, nested, modifiers, data/abstract "
+        "members",
         "open class Widget(val id: Int) {\n"
         "    val cached: Int = id * 2\n"
         "    init { require(id >= 0) }\n"
@@ -89,7 +93,8 @@ int main(void) {
         "sealed class Shape\n"
         "class CtorOnly {\n    constructor(x: Int) { }\n}\n");
 
-    run("decisions: if/else-if, when(+subject, else), for, while, do-while, try/catch/finally, elvis, ops",
+    run("decisions: if/else-if, when(+subject, else), for, while, do-while, try/catch/finally, "
+        "elvis, ops",
         "fun branches(a: Int, b: Int?, items: List<String>): Int {\n"
         "    if (a > 0) return 1 else if (a < 0) return -1\n"
         "    when (a) {\n"
@@ -107,7 +112,8 @@ int main(void) {
         "    var n = a\n"
         "    while (n > 0) { n-- }\n"
         "    do { n++ } while (n < 3)\n"
-        "    try { n = 1 / a } catch (ex: ArithmeticException) { n = -1 } catch (ex: Exception) { n = 0 } finally { }\n"
+        "    try { n = 1 / a } catch (ex: ArithmeticException) { n = -1 } catch (ex: Exception) { "
+        "n = 0 } finally { }\n"
         "    return n\n"
         "}\n"
         "fun asWhen(x: Any): Int = when (x) { is Int -> x; else -> 0 }\n");
@@ -136,23 +142,27 @@ int main(void) {
         "// line comment\n"
         "/** doc */\n");
 
-    run("objects/lambdas/initializers: object expression, companion w/o name, init, trailing lambda",
+    run("objects/lambdas/initializers: object expression, companion w/o name, init, trailing "
+        "lambda",
         "class Host {\n"
         "    companion object {\n        val kind = \"host\"\n    }\n"
-        "    private val strategy = object : Strategy {\n        override fun run(): Int { return 1 }\n    }\n"
+        "    private val strategy = object : Strategy {\n        override fun run(): Int { return "
+        "1 }\n    }\n"
         "    val late by lazy { compute() }\n"
         "    fun apply(block: () -> Unit) { block() }\n"
         "    fun use() {\n        apply { }\n    }\n"
         "    fun compute(): Int { return 7 }\n"
         "}\n");
 
-    run("surface shapes: interface members, nested fun classes, property accessors, generics with where",
+    run("surface shapes: interface members, nested fun classes, property accessors, generics with "
+        "where",
         "interface Sourced {\n"
         "    val name: String\n"
         "    fun source(): String {\n        return name\n    }\n"
         "}\n"
         "class Impl(override val name: String) : Sourced\n"
-        "fun makeInner(): Runnable =\n    object : Runnable {\n        override fun run() { }\n    }\n"
+        "fun makeInner(): Runnable =\n    object : Runnable {\n        override fun run() { }\n    "
+        "}\n"
         "class Box<T> where T : Comparable<T> {\n    var item: T? = null\n}\n"
         "val lazyProp: String\n    get() = \"computed\"\n");
 

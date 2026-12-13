@@ -15,9 +15,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -28,7 +30,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {
@@ -79,8 +82,10 @@ int main(void) {
     run("params: named, abstract, reference, pointer, default value, variadic",
         "void full(int a, char *b) { (void)a; (void)b; }\n"
         "void abstract(int, char *);\n"
-        "void refs(int &count, const int &limit, char *buf) { (void)count; (void)limit; (void)buf; }\n"
-        "void defaults(int a, int b = 2, const char *name = \"x\") { (void)a; (void)b; (void)name; }\n"
+        "void refs(int &count, const int &limit, char *buf) { (void)count; (void)limit; (void)buf; "
+        "}\n"
+        "void defaults(int a, int b = 2, const char *name = \"x\") { (void)a; (void)b; (void)name; "
+        "}\n"
         "void ellipsis(const char *fmt, ...) { (void)fmt; }\n");
 
     run("decisions: if/else-if, loops, range-for, switch, ternary, catch, ops, C++17 if",
@@ -105,14 +110,13 @@ int main(void) {
         "    return t || n;\n"
         "}\n");
 
-    run("preproc: include channels, macros, guard",
-        "#include <string>\n"
-        "#include \"local.hpp\"\n"
-        "#include PREFIX \"extra.hpp\"\n"
-        "#define LIMIT 16\n"
-        "#define SQR(x) ((x) * (x))\n"
-        "#ifdef FAST\n"
-        "#endif\n");
+    run("preproc: include channels, macros, guard", "#include <string>\n"
+                                                    "#include \"local.hpp\"\n"
+                                                    "#include PREFIX \"extra.hpp\"\n"
+                                                    "#define LIMIT 16\n"
+                                                    "#define SQR(x) ((x) * (x))\n"
+                                                    "#ifdef FAST\n"
+                                                    "#endif\n");
 
     run("surface: class, namespaces, alias, using, typedef, enum class, guards",
         "namespace app {\n"
@@ -138,11 +142,10 @@ int main(void) {
         "struct Guarded { int ok; };\n"
         "#endif\n");
 
-    run("extern C and linkage",
-        "extern \"C\" {\n"
-        "int bridge(int x) { return x; }\n"
-        "}\n"
-        "extern \"C\" int bridge2(int x) { return x; }\n");
+    run("extern C and linkage", "extern \"C\" {\n"
+                                "int bridge(int x) { return x; }\n"
+                                "}\n"
+                                "extern \"C\" int bridge2(int x) { return x; }\n");
 
     run("main fact: definition claims, prototype does not",
         "int main() { return 0; }\n"

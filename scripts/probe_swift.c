@@ -15,9 +15,11 @@ static uint32_t g_errs = 0;
 static void dump(TSNode n, const char *src, int depth) {
     const char *t = ts_node_type(n);
     int is_named = ts_node_is_named(n);
-    for (int i = 0; i < depth; i++) fputs("  ", stdout);
+    for (int i = 0; i < depth; i++)
+        fputs("  ", stdout);
     printf("%s%s", t, is_named ? "" : " (anon)");
-    if (ts_node_is_error(n)) printf(" ERROR");
+    if (ts_node_is_error(n))
+        printf(" ERROR");
     if (!is_named) {
         uint32_t s = ts_node_start_byte(n), e = ts_node_end_byte(n);
         printf(" [%.*s]", (int)(e - s), src + s);
@@ -28,7 +30,8 @@ static void dump(TSNode n, const char *src, int depth) {
         const char *fname = ts_node_field_name_for_child(n, i);
         TSNode c = ts_node_child(n, i);
         if (fname && ts_node_is_named(c)) {
-            for (int j = 0; j < depth + 1; j++) fputs("  ", stdout);
+            for (int j = 0; j < depth + 1; j++)
+                fputs("  ", stdout);
             printf("field %s:\n", fname);
             dump(c, src, depth + 2);
         } else {
@@ -63,7 +66,8 @@ int main(void) {
         "let greeting = \"hi\"\n"
         "var counter = 0\n");
 
-    run("functions: params (plain, external name, default, inout, variadic), throws/async, generic, static/class, init/deinit",
+    run("functions: params (plain, external name, default, inout, variadic), throws/async, "
+        "generic, static/class, init/deinit",
         "func plain(a: Int, b: String) {}\n"
         "func extern(external local: Int, rest: Int = 2) {}\n"
         "func inoutp(v: inout Int) { v += 1 }\n"
@@ -81,7 +85,8 @@ int main(void) {
         "}\n"
         "protocol Spec {\n    func run() -> Int\n    func withBody() -> Int { return 1 }\n}\n");
 
-    run("decisions: if/else-if, guard, switch(+default), for(+where), while, repeat-while, do/catch(+where), ternary, ??, &&, ||",
+    run("decisions: if/else-if, guard, switch(+default), for(+where), while, repeat-while, "
+        "do/catch(+where), ternary, ??, &&, ||",
         "func branches(a: Int, items: [String]) -> Int {\n"
         "    if a > 0 { return 1 } else if a < 0 { return -1 }\n"
         "    guard a != 0 else { return 0 }\n"
@@ -94,7 +99,8 @@ int main(void) {
         "    var n = a\n"
         "    while n > 0 { n -= 1 }\n"
         "    repeat { n += 1 } while n < 3\n"
-        "    do {\n        try throwing()\n    } catch let err as KeyError where err.code == 1 {\n        n = -1\n"
+        "    do {\n        try throwing()\n    } catch let err as KeyError where err.code == 1 {\n "
+        "       n = -1\n"
         "    } catch {\n        n = 0\n    }\n"
         "    let t = a > 0 ? 1 : -1\n"
         "    let e: Int? = nil\n"
@@ -119,7 +125,8 @@ int main(void) {
         "    var readOnly: Int { return 2 }\n"
         "}\n");
 
-    run("imports: plain, kind-scoped member, submodule path, @testable, @_exported, kind-only module",
+    run("imports: plain, kind-scoped member, submodule path, @testable, @_exported, kind-only "
+        "module",
         "import Foundation\n"
         "import class Foundation.NSString\n"
         "import func Mod.Helpers.make\n"
@@ -128,10 +135,9 @@ int main(void) {
         "@_exported import Core\n"
         "import typealias Core.Logger\n");
 
-    run("main fact: top-level statements are the program entry parse fact",
-        "let configured = 1\n"
-        "print(\"run\")\n"
-        "run_loop()\n");
+    run("main fact: top-level statements are the program entry parse fact", "let configured = 1\n"
+                                                                            "print(\"run\")\n"
+                                                                            "run_loop()\n");
 
     run("Package.swift manifest shape: target declarations with name/path labels",
         "// swift-tools-version:5.9\n"
@@ -145,7 +151,8 @@ int main(void) {
         "    ]\n"
         ")\n");
 
-    run("scanner shapes: interpolation, raw strings, multiline strings, nested comments, semicolon-free lines",
+    run("scanner shapes: interpolation, raw strings, multiline strings, nested comments, "
+        "semicolon-free lines",
         "let tmpl = \"a\\(x + 1)b\\(q)\"\n"
         "let raw = #\"line \\#(v) raw\"#\n"
         "let multi = \"\"\"\nline1\nline2 \\(q)\n\"\"\"\n"
@@ -154,7 +161,8 @@ int main(void) {
         "/* block */\n"
         "let a = 1\nlet b = 2\n");
 
-    run("surface shapes: visibility modifiers, nested types, private/fileprivate, public/open/internal, static members",
+    run("surface shapes: visibility modifiers, nested types, private/fileprivate, "
+        "public/open/internal, static members",
         "public class Api {\n"
         "    public private(set) var ready = false\n"
         "    private func secret() {}\n"

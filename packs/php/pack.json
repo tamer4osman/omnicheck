@@ -1,28 +1,57 @@
 {
-  "schema": "omnicheck.pack/v0",
-  "id": "php",
-  "display_name": "PHP",
-  "version": "0.1.0",
-  "grammar": "php",
-  "extensions": [
-    ".php"
-  ],
-  "entry_points": [
-    "index.php",
-    "**/bin/*"
-  ],
-  "enabled_passes": [
-    "OC001",
-    "OC002",
-    "OC003",
-    "OC004",
-    "OC005",
-    "OC006",
-    "OC007",
-    "OC008",
-    "OC009",
-    "OC010",
-    "OC011"
-  ],
-  "notes": "SPRINT-19 adoption, full scope in one sprint (docs/LANGUAGES.md PHP section): all eleven passes enabled -- the FIFTH full-scope pack. The MIXED php+html grammar (php/src/) is the one compiled: HTML-mixed template files parse with text/text_interpolation nodes that are inert to every analysis; one descriptor handles both file kinds. Symbols: function_definition + method_declaration with a real body; EMPTY methods (interface signatures, abstract) are symbols with complexity exactly 1 (the Java bodyless-slot discipline); anonymous_function/arrow_function/anonymous_class never are (the Ruby blocks precedent -- their decisions count inward, inclusive). Decision table: if_statement (elseif is its own else_if_clause) + while/do/for/foreach + case_statement (one per clause; a default arm is the DISTINCT default_statement and counts 0 -- the gocyclo discipline) + match arms (one per match_conditional_expression arm, comma condition lists are ONE arm -- the Ruby when-clause discipline; the match_default_expression arm IS an arm) + catch_clause + conditional_expression (full and short ternary are the SAME node), plus &&/||/and/or inside the shared binary_expression container (cx_ops_node stays NULL). ?? is a value operator, not a branch. Resolver v1-php: use declarations resolve through the composer.json PSR-4/PSR-0 mapping read from the ANALYSIS ROOT (longest-prefix rule, backslash->slash, anchored at the root; PSR-4 strips the prefix, PSR-0 keeps the full name path); a use whose leading prefix matches NO composer prefix stays recorded-and-UNRESOLVED (external, the Go module-boundary precedent -- nothing guessed from include_path or runtime autoloading); require/require_once/include/include_once resolve their ONE static string argument (the parser's argument guard: a concatenation like __DIR__ . '/x.php' records NOTHING) relative to the requiring file's directory; the imports relation is a SET; NO mate marking (runtime load order is not a parse fact -- the Rust/Ruby no-mate decision). PSR-4 autoload is resolver CONFIG, not an imports edge. OC005 marking: a use binds its alias or last backslash segment (the class simple name); a require/include binds NULL -- a whole-file claim (the Ruby require discipline). Entry points: NAME conventions only -- index.php (the web entry, a pack bare name that matches the basename at any depth) and **/bin/* runner scripts (the pack glob dialect of the bin/* convention, the Java **/Application.java precedent); the shebang hint does not exist for PHP (a #! line outside PHP blocks is template text and is inert). Test conventions: none registered in v1 (PHPUnit's conventions are not name-pinned in the pack; a *_test.php name claims nothing). OC007 fires only with a Clover XML report (php-code-coverage's clover.xml: <coverage> -> <file name=...> -> <line num= count=>; count > 0 covered; dispatched before the Cobertura reader on the shared <coverage> root; a file entry whose path resolves to no analyzed file lands in the ambiguity meta, never guessed) via --coverage; OC009 only with a vendored OSV snapshot (ecosystem packagist) via --osv-snapshot; OC010 checks the composer.json licence field (the package.json conventions) and skips composer.lock honestly (the lockfile tier is OC009-only). Manifests: composer.json (bounded reader; require/require-dev exact pins are digits-and-dots with optional leading v -- composer constraint ranges ^ ~ > < >= <= * x || - record NOTHING (the npm discipline: a constraint range is not a pin and composer resolves the truth in the lockfile, so no unpinned row is manufactured); platform requirements php/ext-*/lib-*/php-*/composer/hhvm record nothing; autoload prefixes are resolver config; path repos are in-repo links) and composer.lock (packages + packages-dev name+version are the RESOLVED pins). Metaprogramming (variable class names, class_exists gates, runtime autoloading) is not a parse fact -- the Rust macro / Ruby metaprogramming boundary, accepted in the over-report direction for OC006. As-written analysis: declare(strict_types=1) is recorded as nothing. Without their inputs OC007/OC009/OC010 produce nothing and the report meta says so. Passes are pack data, zero tool-code change to flip."
+ "schema": "omnicheck.pack/v0",
+ "id": "php",
+ "display_name": "PHP",
+ "version": "0.1.0",
+ "grammar": "php",
+ "extensions": [
+  ".php"
+ ],
+ "entry_points": [
+  "index.php",
+  "**/bin/*"
+ ],
+ "enabled_passes": [
+  "OC001",
+  "OC002",
+  "OC003",
+  "OC004",
+  "OC005",
+  "OC006",
+  "OC007",
+  "OC008",
+  "OC009",
+  "OC010",
+  "OC011",
+  "OC012",
+  "OC013",
+  "OC014",
+  "OC015",
+  "OC016",
+  "OC017",
+  "OC018",
+  "OC019",
+  "OC020",
+  "OC021",
+  "OC022",
+  "OC023",
+  "OC024",
+  "OC025",
+  "OC026",
+  "OC027",
+  "OC028",
+  "OC029",
+  "OC030",
+  "OC031",
+  "OC032",
+  "OC033",
+  "OC036",
+  "OC035",
+  "OC037",
+  "OC038",
+  "OC039",
+  "OC040",
+  "OC041"
+ ],
+ "notes": "SPRINT-19 adoption, full scope in one sprint (docs/LANGUAGES.md PHP section): all eleven passes enabled -- the FIFTH full-scope pack. The MIXED php+html grammar (php/src/) is the one compiled: HTML-mixed template files parse with text/text_interpolation nodes that are inert to every analysis; one descriptor handles both file kinds. Symbols: function_definition + method_declaration with a real body; EMPTY methods (interface signatures, abstract) are symbols with complexity exactly 1 (the Java bodyless-slot discipline); anonymous_function/arrow_function/anonymous_class never are (the Ruby blocks precedent -- their decisions count inward, inclusive). Decision table: if_statement (elseif is its own else_if_clause) + while/do/for/foreach + case_statement (one per clause; a default arm is the DISTINCT default_statement and counts 0 -- the gocyclo discipline) + match arms (one per match_conditional_expression arm, comma condition lists are ONE arm -- the Ruby when-clause discipline; the match_default_expression arm IS an arm) + catch_clause + conditional_expression (full and short ternary are the SAME node), plus &&/||/and/or inside the shared binary_expression container (cx_ops_node stays NULL). ?? is a value operator, not a branch. Resolver v1-php: use declarations resolve through the composer.json PSR-4/PSR-0 mapping read from the ANALYSIS ROOT (longest-prefix rule, backslash->slash, anchored at the root; PSR-4 strips the prefix, PSR-0 keeps the full name path); a use whose leading prefix matches NO composer prefix stays recorded-and-UNRESOLVED (external, the Go module-boundary precedent -- nothing guessed from include_path or runtime autoloading); require/require_once/include/include_once resolve their ONE static string argument (the parser's argument guard: a concatenation like __DIR__ . '/x.php' records NOTHING) relative to the requiring file's directory; the imports relation is a SET; NO mate marking (runtime load order is not a parse fact -- the Rust/Ruby no-mate decision). PSR-4 autoload is resolver CONFIG, not an imports edge. OC005 marking: a use binds its alias or last backslash segment (the class simple name); a require/include binds NULL -- a whole-file claim (the Ruby require discipline). Entry points: NAME conventions only -- index.php (the web entry, a pack bare name that matches the basename at any depth) and **/bin/* runner scripts (the pack glob dialect of the bin/* convention, the Java **/Application.java precedent); the shebang hint does not exist for PHP (a #! line outside PHP blocks is template text and is inert). Test conventions: none registered in v1 (PHPUnit's conventions are not name-pinned in the pack; a *_test.php name claims nothing). OC007 fires only with a Clover XML report (php-code-coverage's clover.xml: <coverage> -> <file name=...> -> <line num= count=>; count > 0 covered; dispatched before the Cobertura reader on the shared <coverage> root; a file entry whose path resolves to no analyzed file lands in the ambiguity meta, never guessed) via --coverage; OC009 only with a vendored OSV snapshot (ecosystem packagist) via --osv-snapshot; OC010 checks the composer.json licence field (the package.json conventions) and skips composer.lock honestly (the lockfile tier is OC009-only). Manifests: composer.json (bounded reader; require/require-dev exact pins are digits-and-dots with optional leading v -- composer constraint ranges ^ ~ > < >= <= * x || - record NOTHING (the npm discipline: a constraint range is not a pin and composer resolves the truth in the lockfile, so no unpinned row is manufactured); platform requirements php/ext-*/lib-*/php-*/composer/hhvm record nothing; autoload prefixes are resolver config; path repos are in-repo links) and composer.lock (packages + packages-dev name+version are the RESOLVED pins). Metaprogramming (variable class names, class_exists gates, runtime autoloading) is not a parse fact -- the Rust macro / Ruby metaprogramming boundary, accepted in the over-report direction for OC006. As-written analysis: declare(strict_types=1) is recorded as nothing. Without their inputs OC007/OC009/OC010 produce nothing and the report meta says so. Passes are pack data, zero tool-code change to flip. SPRINT-27: the rule set opens to 24 -- this pack enables 24 (OC012,OC013,OC014,OC015,OC016,OC017,OC018,OC019,OC020,OC021,OC022,OC023,OC024 of the thirteen new ids); the syntax-fact channel drives OC014-OC024 and the per-language node tables are verified against the vendored node-types.json by scripts/verify_syn_tables.py. SPRINT-30 W2: the comparison tier joins (OC025 identical-operands, OC026 boolean-ternary (the dedicated ternary kinds; go/rust/ruby/kotlin/scala rows are NULL -- their ternary is an if-expression), OC027 literal-condition, OC028 boolean-literal-comparison, OC029 float-equality) -- all five fire where the grammar's binops/assigns/ifs/bools/literals/floats table rows carry the kinds (verified against node-types.json). SPRINT-30 W3: the structure tier joins (OC030 empty-block, OC031 identical-branches, OC032 switch-default-missing) -- enabled where the grammar's bodied/bodies/switches rows carry the kinds; kotlin/swift stay out of OC031 (no alternative field access: the positional read is guess-adjacent) and the six non-C-family grammars stay out of OC032 (match/case/when default semantics differ -- the documented table absence). SPRINT-30 W4: the scope and file tier joins (OC033 unused-local, OC034 shadowed-local, OC035 duplicate-import, OC036 duplicate-string-literal with the OC036.min_count/min_length budgets at the published-noise-safe defaults). SPRINT-30 W4 pack decision: OC034 shadowed-local is DISABLED here -- the grammar expresses no block scoping (a nested-block assignment REBINDS the same variable), so the rule's block model can only produce false positives; python/ruby shadowing exists at the nested-function boundary, which the walk already treats as its own scope (docs/SPRINT-30.md OC034)."
 }

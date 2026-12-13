@@ -396,7 +396,7 @@ static void cli_s32_naming(void) {
     snprintf(cmd, sizeof(cmd),
              "%s check %s --packs-dir %s --config OC041.function_shape=any --format json "
              "> /tmp/oc_s32_any.json 2>/dev/null",
-             bin, fix, packs, root);
+             bin, fix, packs);
     /* the fixture still carries its OC021 warn: the OC041 COUNT
      * is the assertion, never the exit code */
     CHECK(run_cmd(cmd) == 1);
@@ -412,7 +412,7 @@ static void cli_s32_naming(void) {
     snprintf(cmd, sizeof(cmd),
              "%s check %s --packs-dir %s --config OC041.function_shape=snake --format json "
              "> /tmp/oc_s32_snake.json 2>/dev/null",
-             bin, fix, packs, root);
+             bin, fix, packs);
     CHECK(run_cmd(cmd) == 1);
     data = read_file("/tmp/oc_s32_snake.json");
     CHECK(data != NULL);

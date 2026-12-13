@@ -110,7 +110,6 @@ static size_t count_substr(const char *hay, const char *needle) {
 }
 
 int main(void) {
-    char cmd[2048];
     int rc;
     char *out = NULL;
     size_t len = 0;

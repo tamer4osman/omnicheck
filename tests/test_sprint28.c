@@ -415,11 +415,15 @@ int main(void) {
         snprintf(cmd, sizeof(cmd),
                  "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s' > '%s' 2>/dev/null",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store, ledger1);
-        system(cmd);
+        rc = system(cmd);
+        check(WIFEXITED(rc) && (WEXITSTATUS(rc) == 0 || WEXITSTATUS(rc) == 1),
+              "s28: the first gate run completes (0 or 1)");
         snprintf(cmd, sizeof(cmd),
                  "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s' > '%s' 2>/dev/null",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store, ledger2);
-        system(cmd);
+        rc = system(cmd);
+        check(WIFEXITED(rc) && (WEXITSTATUS(rc) == 0 || WEXITSTATUS(rc) == 1),
+              "s28: the second gate run completes (0 or 1)");
         size_t l1 = 0, l2 = 0;
         char *x1 = read_file(ledger1, &l1);
         char *x2 = read_file(ledger2, &l2);
@@ -491,11 +495,13 @@ int main(void) {
         snprintf(cmd, sizeof(cmd),
                  "'%s' roadmap --report '%s' --churn-file '%s' > '%s' 2>/dev/null", OC_OC_BIN,
                  report, churn, road1);
-        system(cmd);
+        rc = system(cmd);
+        check(WIFEXITED(rc) && WEXITSTATUS(rc) == 0, "s28: the first roadmap run exits 0");
         snprintf(cmd, sizeof(cmd),
                  "'%s' roadmap --report '%s' --churn-file '%s' > '%s' 2>/dev/null", OC_OC_BIN,
                  report, churn, road2);
-        system(cmd);
+        rc = system(cmd);
+        check(WIFEXITED(rc) && WEXITSTATUS(rc) == 0, "s28: the second roadmap run exits 0");
         {
             size_t x1 = 0, x2 = 0;
             char *b1 = read_file(road1, &x1);

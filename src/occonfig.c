@@ -64,6 +64,16 @@ static char *projconf_read_file(const char *path, size_t *len) {
     return buf;
 }
 
+/* Head-preserving bounded copy (the snprintf("%s") truncation semantics,
+ * written as a loop so the compiler can see the bound: dest keeps the
+ * first cap-1 bytes of src). */
+static void projconf_copy(char *dest, size_t cap, const char *src) {
+    size_t i = 0;
+    for (; src[i] != '\0' && i + 1 < cap; i++)
+        dest[i] = src[i];
+    dest[i] = '\0';
+}
+
 /* Resolves `value` against `dir` when relative (absolute values pass
  * through); bounded copy into dest. */
 static void projconf_resolve_path(char *dest, size_t cap, const char *dir, const char *value) {
@@ -71,7 +81,17 @@ static void projconf_resolve_path(char *dest, size_t cap, const char *dir, const
         snprintf(dest, cap, "%s", value);
         return;
     }
-    snprintf(dest, cap, "%s/%s", dir, value);
+    /* dir + '/' + value joined by hand: the fixed-size path fields make
+     * truncation a documented possibility, and the loop keeps the head
+     * exactly as snprintf would (and stays warning-clean under -Werror). */
+    size_t n = 0;
+    for (; dir[n] != '\0' && n + 1 < cap; n++)
+        dest[n] = dir[n];
+    if (n + 1 < cap)
+        dest[n++] = '/';
+    for (size_t i = 0; value[i] != '\0' && n + 1 < cap; i++)
+        dest[n++] = value[i];
+    dest[n] = '\0';
 }
 
 /* The deterministic upward walk: from start_dir to the filesystem root,
@@ -86,7 +106,7 @@ static void projconf_walk_up(const char *start_dir, char *found, size_t cap) {
         snprintf(candidate, sizeof(candidate), "%s/%s", dir, OC_PROJECT_CONFIG_NAME);
         struct stat sb;
         if (stat(candidate, &sb) == 0 && S_ISREG(sb.st_mode)) {
-            snprintf(found, cap, "%s", candidate);
+            projconf_copy(found, cap, candidate);
             return;
         }
         /* walk one directory up; the filesystem root stops the walk */

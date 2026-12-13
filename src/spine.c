@@ -129,7 +129,6 @@ oc_code oc_spine_cmd_replay(const char *file, const char *pin_id, FILE *out, int
     return OC_ERR_USAGE;
 }
 
-
 /* Stub build (no vendored kernel): refuses replay --all loud. */
 oc_code oc_spine_cmd_replay_all(const char *file, FILE *out, int *verdict_out, oc_status *st) {
     (void)file;
@@ -142,8 +141,9 @@ oc_code oc_spine_cmd_replay_all(const char *file, FILE *out, int *verdict_out, o
 }
 
 /* Stub build (no vendored kernel): refuses the suppress command loud. */
-oc_code oc_spine_cmd_suppress_add(const char *file, const char *report_path, const char *fingerprint,
-                                  const char *reason, FILE *out, oc_status *st) {
+oc_code oc_spine_cmd_suppress_add(const char *file, const char *report_path,
+                                  const char *fingerprint, const char *reason, FILE *out,
+                                  oc_status *st) {
     (void)file;
     (void)report_path;
     (void)fingerprint;
@@ -832,8 +832,7 @@ static oc_code spine_suppress_args_gate(const char *report_path, const char *fin
  * and the saved flag (the JSON writer's null-guard discipline). */
 static void spine_suppress_emit(FILE *out, const char *our_id, const char *path,
                                 const char *fingerprint) {
-    fprintf(out, "{\"schema\":\"omnicheck.spine.suppress/v0\",\"id\":\"%s\",\"file\":",
-            our_id);
+    fprintf(out, "{\"schema\":\"omnicheck.spine.suppress/v0\",\"id\":\"%s\",\"file\":", our_id);
     oc_jsonw w;
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, path);
@@ -993,8 +992,8 @@ static oc_code spine_gate_annotate(spine_engine *eng, oc_arena *a, const oc_json
         spine_stored stored;
         spine_stored_read(&stored, p);
         char decision_buf[128];
-        const char *verdict = spine_gate_replay(eng, &stored, decision_buf, sizeof(decision_buf),
-                                                NULL);
+        const char *verdict =
+            spine_gate_replay(eng, &stored, decision_buf, sizeof(decision_buf), NULL);
         int verified = verdict && strcmp(verdict, "mismatch") != 0;
         if (!verified)
             out->refused++;
@@ -1178,8 +1177,7 @@ oc_code oc_spine_cmd_replay_all(const char *file, FILE *out, int *verdict_out, o
     int pass = (verify.mismatch == 0);
     if (verdict_out)
         *verdict_out = pass ? 0 : 1;
-    fprintf(out,
-            "{\"schema\":\"omnicheck.spine.replayall/v0\",\"file\":");
+    fprintf(out, "{\"schema\":\"omnicheck.spine.replayall/v0\",\"file\":");
     oc_jsonw w;
     oc_jsonw_init(&w);
     oc_jsonw_str(&w, path);

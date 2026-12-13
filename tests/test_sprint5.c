@@ -195,7 +195,7 @@ static void test_manifests(void) {
     }
     CHECK(pkg && req && pyproject);
     CHECK(pkg->eco == OC_ECO_NPM);
-    CHECK(pkg->license == NULL); /* seeded: licence missing */
+    CHECK(pkg->license == NULL);                              /* seeded: licence missing */
     CHECK_STR_EQ(pkg->project_name, "seeded-supply-fixture"); /* OC013 self-exemption */
     /* SPRINT-27 declared-name widening: the ^0.4.2 range lands as an
      * unpinned row (version NULL) -- OC009 keeps its exact-pin filter,

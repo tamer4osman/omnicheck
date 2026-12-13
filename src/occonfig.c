@@ -17,16 +17,11 @@ static const struct oc_projconf_preset_entry {
     const char *key;
     const char *val;
 } PRESETS[] = {
-    {"strict", "OC001.max_lines", "30"},
-    {"strict", "OC022.max_depth", "3"},
-    {"strict", "OC023.max_params", "4"},
-    {"strict", "OC024.max_complexity", "10"},
-    {"balanced", "OC001.max_lines", "80"},
-    {"balanced", "OC022.max_depth", "4"},
-    {"balanced", "OC023.max_params", "5"},
-    {"balanced", "OC024.max_complexity", "15"},
-    {"legacy", "OC023.max_params", "9"},
-    {"legacy", "OC022.max_depth", "6"},
+    {"strict", "OC001.max_lines", "30"},      {"strict", "OC022.max_depth", "3"},
+    {"strict", "OC023.max_params", "4"},      {"strict", "OC024.max_complexity", "10"},
+    {"balanced", "OC001.max_lines", "80"},    {"balanced", "OC022.max_depth", "4"},
+    {"balanced", "OC023.max_params", "5"},    {"balanced", "OC024.max_complexity", "15"},
+    {"legacy", "OC023.max_params", "9"},      {"legacy", "OC022.max_depth", "6"},
     {"legacy", "OC024.max_complexity", "32"},
 };
 
@@ -134,8 +129,7 @@ static oc_code projconf_apply_policy(oc_projconf *out, const char *found, const 
         const oc_json *pval = val->vals[k];
         if (pval->type != OC_JSON_STR || strlen(pkey) >= 64 || strlen(pval->str) >= 64) {
             oc_status_set(st, OC_ERR_USAGE,
-                          "config '%s': policy['%s'] must be a string under 64 bytes", found,
-                          pkey);
+                          "config '%s': policy['%s'] must be a string under 64 bytes", found, pkey);
             return OC_ERR_USAGE;
         }
         if (!oc_config_set(&out->policy, pkey, pval->str)) {
@@ -236,8 +230,8 @@ oc_code oc_projconf_discover(const char *start_dir, oc_projconf *out, oc_status 
     size_t len = 0;
     char *text = projconf_read_file(found, &len);
     if (!text) {
-        oc_status_set(st, OC_ERR_IO, "config '%s' could not be read (or exceeds %d bytes)",
-                      found, OC_PROJECT_CONFIG_MAX_BYTES);
+        oc_status_set(st, OC_ERR_IO, "config '%s' could not be read (or exceeds %d bytes)", found,
+                      OC_PROJECT_CONFIG_MAX_BYTES);
         return OC_ERR_IO;
     }
     oc_arena a;
@@ -267,12 +261,11 @@ out:
 /* `oc init`: write the starter config for the preset to out_path
  * (refuses to overwrite an existing file unless force; the written
  * bytes are pinned per preset, in PRESETS order). */
-oc_code oc_projconf_write_preset(const char *preset, int force, const char *out_path,
-                                 FILE *out, oc_status *st) {
+oc_code oc_projconf_write_preset(const char *preset, int force, const char *out_path, FILE *out,
+                                 oc_status *st) {
     struct stat sb;
     if (stat(out_path, &sb) == 0 && !force) {
-        oc_status_set(st, OC_ERR_USAGE, "%s already exists (use --force to overwrite)",
-                      out_path);
+        oc_status_set(st, OC_ERR_USAGE, "%s already exists (use --force to overwrite)", out_path);
         return OC_ERR_USAGE;
     }
     /* the preset name is validated here (the CLI passes it through) */
@@ -290,8 +283,8 @@ oc_code oc_projconf_write_preset(const char *preset, int force, const char *out_
         oc_status_set(st, OC_ERR_IO, "cannot write '%s'", out_path);
         return OC_ERR_IO;
     }
-    fprintf(f, "{\"schema\":\"%s\",\"preset\":\"%s\",\"policy\":{",
-            OC_PROJECT_CONFIG_SCHEMA, preset);
+    fprintf(f, "{\"schema\":\"%s\",\"preset\":\"%s\",\"policy\":{", OC_PROJECT_CONFIG_SCHEMA,
+            preset);
     int first = 1;
     for (size_t i = 0; i < sizeof(PRESETS) / sizeof(PRESETS[0]); i++) {
         if (strcmp(PRESETS[i].preset, preset) != 0)

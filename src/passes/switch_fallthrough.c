@@ -161,7 +161,7 @@ static int visit_fallthrough(const oc_pass_ctx *ctx, oc_status *st, const syn_la
         if (tail_may_exit(L, oc_syn_kind(tail)))
             continue; /* possible completion: the conservative silence */
         char *msg = oc_arena_sprintf(ctx->arena, "This arm ends without a break or a declared "
-                                                "fallthrough -- control reaches the next arm");
+                                                 "fallthrough -- control reaches the next arm");
         if (!msg)
             return 0;
         if (!syn_finding(ctx, st, "OC039", "switch-fallthrough", tail, NULL, msg))

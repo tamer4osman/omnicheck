@@ -766,7 +766,7 @@ static void unit_scala_pack_shape(void) {
         CHECK(STR_EQ(sc->extensions[0], ".scala"));
         CHECK(STR_EQ(sc->extensions[1], ".sc"));
         CHECK(sc->n_entry_points == 0); /* the main parse fact claims */
-        CHECK(sc->n_passes == 35); /* sprint-32 W2: +OC041 rides the scala pack too */
+        CHECK(sc->n_passes == 35);      /* sprint-32 W2: +OC041 rides the scala pack too */
         CHECK(STR_EQ(sc->passes[0], "OC001"));
         CHECK(STR_EQ(sc->passes[10], "OC011"));
         /* the pack routes a .scala file and an .sc script */

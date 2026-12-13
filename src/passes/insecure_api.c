@@ -88,6 +88,16 @@ static const insecure_lang INSECURE_TABLES[] = {
                  {"getInstance(\"SHA-1\")", "weak-digest-sha1"},
                  {"getInstance(\"SHA1\")", "weak-digest-sha1"},
                  {NULL, NULL}}},
+    /* clang-format off -- the c/cpp rows are byte-identical BY SPEC
+     * (section-5's row), and they stay under OC008's min_block (10)
+     * only while each needle pair holds ONE line: clang-format 19
+     * splits adjacent string literals in a braced initializer onto
+     * three lines, which grows the identical blocks past the
+     * duplication threshold and fails the zero-warn self-scan gate.
+     * The two-token needle split itself is also load-bearing (a
+     * merged digest-call literal would match this file's own OC018
+     * scan), so this region's layout is exempt from reflow. */
+    /* clang-format off */
     {.grammar = "c",
      .entries = {{"MD5_" "Init(", "weak-digest-md5"},
                  {"SHA1_" "Init(", "weak-digest-sha1"},
@@ -104,6 +114,7 @@ static const insecure_lang INSECURE_TABLES[] = {
                  {"CURLOPT_SSL_VERIF" "YPEER, 0", "tls-verification-disabled"},
                  {"CURLOPT_SSL_VERIFY" "HOST, 0", "tls-verification-disabled"},
                  {NULL, NULL}}},
+    /* clang-format on */
     {.grammar = "ruby",
      .entries = {{"eval(", "eval"}, {"VERIFY_NONE", "tls-verification-disabled"}, {NULL, NULL}}},
     {.grammar = "php", .entries = {{"eval(", "eval"}, {NULL, NULL}}},

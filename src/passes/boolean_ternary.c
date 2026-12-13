@@ -23,8 +23,8 @@
 
 #include "syn_util.h"
 
-static int visit_booltern(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                          oc_syn_node n, void *ud) {
+static int visit_booltern(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                          void *ud) {
     (void)ud;
     if (!syn_kind_in(oc_syn_kind(n), L->ternaries))
         return 1;
@@ -39,8 +39,9 @@ static int visit_booltern(const oc_pass_ctx *ctx, oc_status *st, const syn_lang 
     char *ft = tt ? syn_norm_text(f, ctx) : NULL;
     if (!tt || !ft)
         return 1;
-    char *msg = oc_arena_sprintf(ctx->arena, "The ternary returns boolean literals ('%s : %s'): "
-                                             "the expression IS the condition (or its negation)",
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "The ternary returns boolean literals ('%s : %s'): "
+                                 "the expression IS the condition (or its negation)",
                                  tt, ft);
     if (!msg)
         return 0;

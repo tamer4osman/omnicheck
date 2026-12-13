@@ -9,7 +9,8 @@
 #include "oc/json.h"
 
 /* SPRINT-30 W4 dogfood: the repeated literals this file's gate named. */
-static const char *const MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY = "out of memory storing coverage entry";
+static const char *const MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY =
+    "out of memory storing coverage entry";
 
 /* H-3 (P-3): the Go coverprofile loader derives a malloc size from the
  * record's end line. An unbounded `el` let 47 bytes of input ask for a

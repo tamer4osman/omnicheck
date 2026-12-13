@@ -96,8 +96,8 @@ static int roadmap_rows_alloc(roadmap_rows *r, size_t n) {
     r->files = (const char **)calloc(cap, sizeof(*r->files));
     r->symbols = (const char **)calloc(cap, sizeof(*r->symbols));
     r->lines = (size_t *)calloc(cap, sizeof(*r->lines));
-    if (!r->fps || !r->messages || !r->severities || !r->rule_ids || !r->rule_names ||
-        !r->files || !r->symbols || !r->lines) {
+    if (!r->fps || !r->messages || !r->severities || !r->rule_ids || !r->rule_names || !r->files ||
+        !r->symbols || !r->lines) {
         roadmap_rows_free(r);
         return 0;
     }
@@ -319,8 +319,8 @@ static oc_code roadmap_consult_and_fuse(roadmap_rows *rows, const char *brain_fi
         oc_status_set(st, OC_ERR_ALLOC, "out of memory preparing the roadmap");
         return OC_ERR_ALLOC;
     }
-    oc_code rc = oc_brain_combined_bonuses(brain_file, rows->messages, rows->fps, rows->n,
-                                           combined, epoch, existed, st);
+    oc_code rc = oc_brain_combined_bonuses(brain_file, rows->messages, rows->fps, rows->n, combined,
+                                           epoch, existed, st);
     if (rc != OC_OK) {
         free(combined);
         return rc;
@@ -364,8 +364,8 @@ static void roadmap_emit_doc(FILE *out, const char *report_path, const char *bra
  * store, fuses with the published weights and emits the document.
  * Every input is a pinned artifact or an explicit store; every constant
  * is published; the order is total (fused desc, fingerprint asc). */
-oc_code oc_roadmap_cmd_run(const char *report_path, const char *brain_file,
-                           const char *churn_file, long explain_index, FILE *out, oc_status *st) {
+oc_code oc_roadmap_cmd_run(const char *report_path, const char *brain_file, const char *churn_file,
+                           long explain_index, FILE *out, oc_status *st) {
     if (!report_path || !report_path[0]) {
         oc_status_set(st, OC_ERR_USAGE, "roadmap requires --report REPORT.json");
         return OC_ERR_USAGE;

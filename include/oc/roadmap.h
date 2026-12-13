@@ -28,15 +28,15 @@
 extern "C" {
 #endif
 
-#define OC_ROADMAP_W_SEV 0.5
+#define OC_ROADMAP_W_SEV   0.5
 #define OC_ROADMAP_W_CHURN 0.3
 #define OC_ROADMAP_W_BRAIN 0.2
 
 /* `oc roadmap --report R [--brain-file B] [--churn-file C] [--explain N]`:
  * emits the omnicheck.roadmap/v0 document on stdout. Fails loud on a
  * foreign report, a corrupt brain store or a foreign churn file. */
-oc_code oc_roadmap_cmd_run(const char *report_path, const char *brain_file,
-                           const char *churn_file, long explain_index, FILE *out, oc_status *st);
+oc_code oc_roadmap_cmd_run(const char *report_path, const char *brain_file, const char *churn_file,
+                           long explain_index, FILE *out, oc_status *st);
 
 #ifdef __cplusplus
 }

@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define OC_BASELINE_SCHEMA "omnicheck.baseline/v0"
+#define OC_BASELINE_SCHEMA    "omnicheck.baseline/v0"
 #define OC_BASELINE_MAX_BYTES (64 * 1024 * 1024)
 
 /* The scan pipeline's baseline meta (the report emits the baseline
@@ -42,7 +42,7 @@ typedef struct oc_scan_baseline {
 typedef struct oc_baseline {
     int loaded;
     char path[512];
-    char sha256[65]; /* the artifact file's own hash (the provenance) */
+    char sha256[65];                         /* the artifact file's own hash (the provenance) */
     char (*fps)[OC_FINGERPRINT_HEX_LEN + 1]; /* sorted, heap-owned */
     size_t n;
 } oc_baseline;
@@ -67,8 +67,8 @@ oc_code oc_baseline_write_from_findings(const oc_finding_vec *findings, const ch
 /* The scan-pipeline seam (SPRINT-29 D): loads the baseline, annotates
  * every matched finding (in_baseline) and fills the meta counters.
  * Fail-closed: any load/validation error is a hard scan error. */
-oc_code oc_scan_baseline_apply(const char *path, oc_finding_vec *findings,
-                               oc_scan_baseline *meta, oc_status *st);
+oc_code oc_scan_baseline_apply(const char *path, oc_finding_vec *findings, oc_scan_baseline *meta,
+                               oc_status *st);
 
 #ifdef __cplusplus
 }

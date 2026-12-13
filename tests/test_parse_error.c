@@ -118,7 +118,6 @@ static void unit_parse_diagnostics(void) {
     oc_arena_destroy(&a);
 }
 
-
 /* -------- unit: C linkage-specification normalization (SPRINT-26) -------
  * Conventional C++-interop headers must parse CLEAN under the c grammar:
  * the `extern "C"` wrapper is blanked at parse time (space-for-char, byte
@@ -128,25 +127,24 @@ static void unit_parse_diagnostics(void) {
  * `extern` storage class must keep parsing untouched, and the routed-
  * header path under the cpp grammar must stay clean too. */
 static void unit_c_linkage_strip(void) {
-    static const char guarded_h[] =
-        "#ifndef G_H\n"
-        "#define G_H\n"
-        "#ifdef __cplusplus\n"
-        "extern \"C\" {\n"
-        "#endif\n"
-        "\n"
-        "int oc_guard_check(const char *path);\n"
-        "\n"
-        "static inline int oc_guard_inc(int x) {\n"
-        "    if (x > 100)\n"
-        "        return x;\n"
-        "    return x + 1;\n"
-        "}\n"
-        "\n"
-        "#ifdef __cplusplus\n"
-        "}\n"
-        "#endif\n"
-        "#endif\n";
+    static const char guarded_h[] = "#ifndef G_H\n"
+                                    "#define G_H\n"
+                                    "#ifdef __cplusplus\n"
+                                    "extern \"C\" {\n"
+                                    "#endif\n"
+                                    "\n"
+                                    "int oc_guard_check(const char *path);\n"
+                                    "\n"
+                                    "static inline int oc_guard_inc(int x) {\n"
+                                    "    if (x > 100)\n"
+                                    "        return x;\n"
+                                    "    return x + 1;\n"
+                                    "}\n"
+                                    "\n"
+                                    "#ifdef __cplusplus\n"
+                                    "}\n"
+                                    "#endif\n"
+                                    "#endif\n";
     static const char decl_form[] = "extern \"C\" int oc_decl_form(int x);\n";
     static const char plain_extern[] = "extern int oc_plain_storage;\n";
 

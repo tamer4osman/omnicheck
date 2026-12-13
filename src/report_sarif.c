@@ -41,8 +41,8 @@ static int sarif_append_uri(oc_strbuf *b, const char *s) {
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         unsigned char c = *p;
         int unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                         (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
-                         c == '~' || c == '/';
+                         (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' ||
+                         c == '/';
         if (unreserved) {
             if (oc_strbuf_appendc(b, (char)c) == 0)
                 return 1;
@@ -93,7 +93,8 @@ void oc_report_write_sarif(FILE *out, const oc_scan_result *res) {
         oc_strbuf_append_json_string(&d, p->description);
         fputs(d.data ? d.data : "\"\"", out);
         oc_strbuf_destroy(&d);
-        fprintf(out, "},\"defaultConfiguration\":{\"level\":\"%s\"}}", sarif_level(p->default_severity));
+        fprintf(out, "},\"defaultConfiguration\":{\"level\":\"%s\"}}",
+                sarif_level(p->default_severity));
     }
     fprintf(out, "]}},");
     /* end tool.driver + tool; runs[0] continues with results */

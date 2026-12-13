@@ -15,7 +15,8 @@
 #include <omnidecide.h>
 
 /* SPRINT-30 W4 dogfood: the repeated literals this file's gate named. */
-static const char *const MSG_BRAIN_PATH_OVERFLOW_OC_BRAIN = "brain file path overflow (OC_BRAIN_FILE too long)";
+static const char *const MSG_BRAIN_PATH_OVERFLOW_OC_BRAIN =
+    "brain file path overflow (OC_BRAIN_FILE too long)";
 static const char *const MSG_FAILED_HASH_BRAIN_S = "failed to hash the brain file '%s'";
 static const char *const MSG_UNKNOWN_ERROR = "unknown error";
 #endif
@@ -171,8 +172,7 @@ oc_code oc_brain_adjust_findings(oc_finding_vec *v, oc_brain_outcome *out, oc_st
     out->requested = 1;
     out->epoch = -1;
     if (!brain_file_path(out->file, sizeof(out->file))) {
-        snprintf(out->reason, sizeof(out->reason),
-                 MSG_BRAIN_PATH_OVERFLOW_OC_BRAIN);
+        snprintf(out->reason, sizeof(out->reason), MSG_BRAIN_PATH_OVERFLOW_OC_BRAIN);
         return OC_OK;
     }
     snprintf(out->reason, sizeof(out->reason),
@@ -352,10 +352,10 @@ static double brain_combine_bonus(double fp_bonus, double msg_bonus) {
  * failure; brain_ws_free frees whatever was allocated (free(NULL) is
  * fine -- the helpers never free caller-owned resources). */
 typedef struct brain_advise_ws {
-    double *bonuses;    /* message grain, then the combined blend */
-    double *fbonuses;   /* fingerprint grain (SPRINT-28) */
+    double *bonuses;  /* message grain, then the combined blend */
+    double *fbonuses; /* fingerprint grain (SPRINT-28) */
     const char **options;
-    const char **fps;   /* triaged subset fingerprints (SPRINT-28) */
+    const char **fps; /* triaged subset fingerprints (SPRINT-28) */
     size_t *idx;
     double *adj;
 } brain_advise_ws;
@@ -719,8 +719,7 @@ static oc_code brain_report_root(oc_arena *a, const char *report_path, oc_json *
  * owned) or a fail-loud code. Shared with the spine suppress receipt
  * (SPRINT-28 dedup); `missing_reason` is the caller's fail-loud text. */
 oc_code oc_report_resolve_finding(oc_arena *a, const char *report_path, const char *fingerprint,
-                                  const char **message, const char *missing_reason,
-                                  oc_status *st) {
+                                  const char **message, const char *missing_reason, oc_status *st) {
     oc_json *root = NULL;
     oc_code rc = brain_report_root(a, report_path, &root, st);
     if (rc != OC_OK)
@@ -1344,8 +1343,7 @@ oc_code oc_brain_cmd_reset(const char *file, FILE *out, oc_status *st) {
 static oc_code brain_merge_validate(const char *left, const char *right, const char *out_path,
                                     oc_status *st) {
     if (!left || !left[0] || !right || !right[0] || !out_path || !out_path[0]) {
-        oc_status_set(st, OC_ERR_USAGE,
-                      "brain merge requires --left A --right B --out C");
+        oc_status_set(st, OC_ERR_USAGE, "brain merge requires --left A --right B --out C");
         return OC_ERR_USAGE;
     }
     if (strcmp(out_path, left) == 0 || strcmp(out_path, right) == 0) {
@@ -1445,8 +1443,8 @@ static oc_code brain_merge_replay_all(odk_brain *dst, odk_brain *src, size_t *me
  * three sha256s, the merged entry count and the post-merge epoch.
  * Returns the ok-chain flag; brain_emit_doc reports the OOM. */
 static int brain_merge_json(oc_strbuf *b, const char *left, const char *right, const char *out_path,
-                            const char *sha_l, const char *sha_r, const char *sha_o,
-                            size_t merged, long long epoch) {
+                            const char *sha_l, const char *sha_r, const char *sha_o, size_t merged,
+                            long long epoch) {
     int ok = 1;
     if (oc_strbuf_appends(b, "{\"schema\":\"omnicheck.brain.merge/v0\",\"left\":") == 0)
         ok = 0;

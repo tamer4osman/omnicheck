@@ -81,10 +81,8 @@ static void unit_registry(void) {
         const char *id;
         const char *name;
     } want[] = {
-        {"OC025", "identical-operands"},
-        {"OC026", "boolean-ternary"},
-        {"OC027", "literal-condition"},
-        {"OC028", "boolean-literal-comparison"},
+        {"OC025", "identical-operands"}, {"OC026", "boolean-ternary"},
+        {"OC027", "literal-condition"},  {"OC028", "boolean-literal-comparison"},
         {"OC029", "float-equality"},
     };
     for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
@@ -138,8 +136,8 @@ static void cli_w2_fixtures(void) {
     for (size_t i = 0; i < sizeof(langs) / sizeof(langs[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint30/syn/%s", root, langs[i]);
         snprintf(out, sizeof(out), "/tmp/oc_s30_w2_%s.json", langs[i]);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == 1); /* warn findings present */
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -181,8 +179,8 @@ static void cli_w3_structures(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint30/struct/%s", root, cases[i].dir);
         snprintf(out, sizeof(out), "/tmp/oc_s30_w3_%s.json", cases[i].dir);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == 1);
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -195,8 +193,8 @@ static void cli_w3_structures(void) {
             size_t got = count_substr(data, needle);
             CHECK(got == (size_t)want[r]);
             if (got != (size_t)want[r])
-                fprintf(stderr, "  struct %s: %s counted %zu want %d\n", cases[i].dir, ids[r],
-                        got, want[r]);
+                fprintf(stderr, "  struct %s: %s counted %zu want %d\n", cases[i].dir, ids[r], got,
+                        want[r]);
         }
         free(data);
     }
@@ -224,8 +222,8 @@ static void cli_w4_scope(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint30/scope/%s", root, cases[i].dir);
         snprintf(out, sizeof(out), "/tmp/oc_s30_w4_%s.json", cases[i].dir);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == 1);
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -238,8 +236,8 @@ static void cli_w4_scope(void) {
             size_t got = count_substr(data, needle);
             CHECK(got == (size_t)want[r]);
             if (got != (size_t)want[r])
-                fprintf(stderr, "  scope %s: %s counted %zu want %d\n", cases[i].dir, ids[r],
-                        got, want[r]);
+                fprintf(stderr, "  scope %s: %s counted %zu want %d\n", cases[i].dir, ids[r], got,
+                        want[r]);
         }
         free(data);
     }
@@ -257,8 +255,8 @@ static void kernel_proof(void) {
     /* 1. the fingerprint is stable across runs (identity, not guess) */
     char *a = NULL;
     {
-        snprintf(cmd, sizeof(cmd),
-                 "%s check %s --packs-dir %s --format json 2>/dev/null", bin, fix, packs);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json 2>/dev/null", bin, fix,
+                 packs);
         FILE *fh = popen(cmd, "r");
         CHECK(fh != NULL);
         char buf[65536];
@@ -291,8 +289,8 @@ static void kernel_proof(void) {
     CHECK(run_cmd(cmd) == 0);
 
     /* 2. SARIF: the fingerprint rides partialFingerprints */
-    snprintf(cmd, sizeof(cmd),
-             "%s check %s --packs-dir %s --format sarif 2>/dev/null", bin, fix, packs);
+    snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format sarif 2>/dev/null", bin, fix,
+             packs);
     FILE *fh = popen(cmd, "r");
     CHECK(fh != NULL);
     {
@@ -350,8 +348,9 @@ static void kernel_proof_gate_and_roadmap(void) {
      * gate's receipts check verifies it against a live scan */
     char fp[32] = {0};
     {
-        snprintf(cmd, sizeof(cmd), "cd %s/oc_s30_proof && %s check %s --packs-dir %s "
-                                   "--format json > report.json 2>/dev/null",
+        snprintf(cmd, sizeof(cmd),
+                 "cd %s/oc_s30_proof && %s check %s --packs-dir %s "
+                 "--format json > report.json 2>/dev/null",
                  tmpdir, bin, fix, packs);
         CHECK(run_cmd(cmd) == 1); /* findings present: the warn exit */
         char path[512];

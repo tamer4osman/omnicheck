@@ -166,8 +166,9 @@ int main(void) {
     check(fp1[0] != '\0' && fp2[0] != '\0', "s28: extracted two fingerprints");
 
     /* ---- 1. suppress add: receipt + loud refusals ---- */
-    snprintf(cmd, sizeof(cmd), "suppress add --report '%s' --fingerprint '%s' "
-                               "--reason 'verified false positive' --spine-file '%s'",
+    snprintf(cmd, sizeof(cmd),
+             "suppress add --report '%s' --fingerprint '%s' "
+             "--reason 'verified false positive' --spine-file '%s'",
              report, fp1, store);
     rc = run_oc(cmd, &out, &len);
     check(rc == 0 && out && strstr(out, "\"schema\":\"omnicheck.spine.suppress/v0\"") != NULL &&
@@ -176,8 +177,9 @@ int main(void) {
     free(out);
     out = NULL;
 
-    snprintf(cmd, sizeof(cmd), "suppress add --report '%s' --fingerprint 'no-such-fp' "
-                               "--reason 'x' --spine-file '%s'",
+    snprintf(cmd, sizeof(cmd),
+             "suppress add --report '%s' --fingerprint 'no-such-fp' "
+             "--reason 'x' --spine-file '%s'",
              report, store);
     rc = run_oc(cmd, &out, &len);
     check(rc == 2, "s28: an unknown fingerprint refuses loud (exit 2)");
@@ -260,8 +262,9 @@ int main(void) {
         }
         check(warned >= 1, "s28: at least one warn finding pinned");
 
-        snprintf(cmd, sizeof(cmd), "'%s' check '%s' --packs-dir '%s/packs' --fail-on warn "
-                                   "> /dev/null 2>&1; echo $?",
+        snprintf(cmd, sizeof(cmd),
+                 "'%s' check '%s' --packs-dir '%s/packs' --fail-on warn "
+                 "> /dev/null 2>&1; echo $?",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT);
         run_capture(cmd, &out, &len);
         char plain_code[16] = "";
@@ -269,9 +272,10 @@ int main(void) {
         free(out);
         out = NULL;
 
-        snprintf(cmd, sizeof(cmd), "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
-                                   "--spine-file '%s' --fail-on warn "
-                                   "> /dev/null 2>&1; echo $?",
+        snprintf(cmd, sizeof(cmd),
+                 "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
+                 "--spine-file '%s' --fail-on warn "
+                 "> /dev/null 2>&1; echo $?",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store);
         run_capture(cmd, &out, &len);
         check(out && strcmp(out, "0\n") == 0,
@@ -301,8 +305,8 @@ int main(void) {
                 char *end = strchr(val, '"');
                 char *patched = (char *)malloc(sl + 64);
                 if (end && patched) {
-                    snprintf(patched, sl + 64, "%.*s\"decision\":\"tampered\"%s",
-                             (int)(hit - sd), sd, end + 1);
+                    snprintf(patched, sl + 64, "%.*s\"decision\":\"tampered\"%s", (int)(hit - sd),
+                             sd, end + 1);
                     FILE *f = fopen(tampered, "wb");
                     if (f) {
                         fputs(patched, f);
@@ -327,9 +331,10 @@ int main(void) {
                   "s28: the tampered finding loses the exit benefit");
             free(g);
         }
-        snprintf(cmd, sizeof(cmd), "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
-                                   "--spine-file '%s' --fail-on warn "
-                                   "> /dev/null 2>&1; echo $?",
+        snprintf(cmd, sizeof(cmd),
+                 "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
+                 "--spine-file '%s' --fail-on warn "
+                 "> /dev/null 2>&1; echo $?",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, tampered);
         run_capture(cmd, &out, &len);
         check(out && strcmp(out, "1\n") == 0,
@@ -340,8 +345,9 @@ int main(void) {
 
     /* ---- 6. fail-open: absent + corrupt stores ---- */
     {
-        snprintf(cmd, sizeof(cmd), "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
-                                   "--spine-file '%s/absent.json' --format json",
+        snprintf(cmd, sizeof(cmd),
+                 "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
+                 "--spine-file '%s/absent.json' --format json",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, OC_TEST_TMPDIR);
         run_capture(cmd, &out, &len);
         check(out && strstr(out, "\"applied\":false") != NULL &&
@@ -357,12 +363,12 @@ int main(void) {
             fputs("{not json", f);
             fclose(f);
         }
-        snprintf(cmd, sizeof(cmd), "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
-                                   "--spine-file '%s' --format json",
+        snprintf(cmd, sizeof(cmd),
+                 "'%s' check '%s' --packs-dir '%s/packs' --spine-gate "
+                 "--spine-file '%s' --format json",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, corrupt);
         run_capture(cmd, &out, &len);
-        check(out && strstr(out, "\"applied\":false") != NULL &&
-                  strstr(out, "corrupt") != NULL,
+        check(out && strstr(out, "\"applied\":false") != NULL && strstr(out, "corrupt") != NULL,
               "s28: a corrupt store is skipped honestly, never trusted");
         free(out);
         out = NULL;
@@ -386,8 +392,7 @@ int main(void) {
 
     /* ---- 7. the decision gate (U4) ---- */
     {
-        snprintf(cmd, sizeof(cmd),
-                 "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s'",
+        snprintf(cmd, sizeof(cmd), "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s'",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store);
         rc = run_capture(cmd, &out, &len);
         check(rc == 0 && out && strstr(out, "\"schema\":\"omnicheck.evidence/v0\"") != NULL,
@@ -405,8 +410,7 @@ int main(void) {
         out = NULL;
 
         /* gate determinism: two runs are byte-identical */
-        snprintf(cmd, sizeof(cmd),
-                 "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s'",
+        snprintf(cmd, sizeof(cmd), "'%s' gate '%s' --packs-dir '%s/packs' --spine-file '%s'",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, store);
         run_capture(cmd, &out, &len);
         char ledger1[512], ledger2[512];
@@ -438,8 +442,7 @@ int main(void) {
                  "echo $?",
                  OC_OC_BIN, OC_TRIAGE_CORPUS, OC_REPO_ROOT, tampered);
         run_capture(cmd, &out, &len);
-        check(out && strcmp(out, "1\n") == 0,
-              "s28: the tampered receipt FAILS the gate (exit 1)");
+        check(out && strcmp(out, "1\n") == 0, "s28: the tampered receipt FAILS the gate (exit 1)");
         free(out);
         out = NULL;
     }
@@ -485,8 +488,7 @@ int main(void) {
         rc = run_capture(cmd, &out, &len);
         check(rc == 0 && out && strstr(out, "\"churn\":1,") != NULL,
               "s28: the max-commit file's findings carry the full churn component");
-        check(out && strstr(out, "\"explain_focus\":{") != NULL &&
-                  strstr(out, "\"why\":") != NULL,
+        check(out && strstr(out, "\"explain_focus\":{") != NULL && strstr(out, "\"why\":") != NULL,
               "s28: --explain 1 adds the focused fusion narrative");
         free(out);
         out = NULL;

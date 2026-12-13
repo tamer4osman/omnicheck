@@ -2,16 +2,17 @@
 
 #include <errno.h>
 #include <stdio.h>
-#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#include "oc/compat.h"
 #include "oc/baseline.h"
+#include "oc/compat.h"
 #include "oc/coverage.h"
 #include "oc/discover.h"
 #include "oc/dup.h"
 #include "oc/finding.h"
+#include "oc/gate.h"
 #include "oc/graph.h"
 #include "oc/imports.h"
 #include "oc/json.h"
@@ -23,18 +24,18 @@
 #include "oc/parser.h"
 #include "oc/pass.h"
 #include "oc/report.h"
-#include "oc/rulecard.h"
-#include "oc/roadmap.h"
 #include "oc/reportdiff.h"
+#include "oc/roadmap.h"
+#include "oc/rulecard.h"
 #include "oc/scan.h"
-#include "oc/gate.h"
 #include "oc/spine.h"
 #include "oc/surface.h"
 #include "oc/triage.h"
 
 /* SPRINT-30 W4 dogfood: the repeated literals this file's gate named. */
 static const char *const MSG_OMNICHECK_ERROR_S_N = "omnicheck: error: %s\n";
-static const char *const MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT = "omnicheck: out of memory recording default path";
+static const char *const MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT =
+    "omnicheck: out of memory recording default path";
 
 /*
  * OmniCheck CLI (working name; see docs/SPRINT-0.md for sprint scope).
@@ -52,83 +53,82 @@ static void print_usage_commands(FILE *out) {
     /* The command + options block (SPRINT-28 split: the usage
      * outgrew the 60-line gate; the tail is the second fprintf). */
     fprintf(out,
-"omnicheck %s -- deterministic multi-language static analysis\n"
-"\n"
-"Usage:\n"
-"  oc check [paths...] [options]\n"
-"  oc graph [paths...] [--packs-dir DIR] [--coverage FILE]...\n"
-"  oc packs [--packs-dir DIR]\n"
-"  oc lsp [--packs-dir DIR] [--config K=V]      LSP 3.17 server over stdio\n"
-"  oc mcp [--packs-dir DIR] [--config K=V]      MCP tools server over stdio\n"
-"  oc compat --baseline DIR --current DIR       breaking-change gate (WBS 4.6)\n"
-"  oc diff --baseline R1.json --current R2.json introduced/resolved/persistent\n"
-"      report diff by fingerprint; --semantic adds advisory kernel scores (T3)\n"
-"  oc brain create|record|advise|merge|info|entries|discard|reset|save\n"
-"      advisory experience memory (T4)\n"
-"  oc gate [paths...] [check flags]   the decision ledger (SPRINT-28)\n"
-"      double-scan determinism + spine replay + receipt verification\n"
-"  oc suppress add --report R --fingerprint FP --reason TEXT\n"
-"      dismissal receipt into the spine store (SPRINT-28)\n"
-"  oc explain <ID> | --list [--format json|human]\n"
-"      the rule cards: what / why / how to fix (SPRINT-29)\n"
-"  oc init [--preset strict|balanced|legacy] [--force]  the starter config\n"
-"  oc baseline [paths...] --out FILE   write the ratchet artifact (SPRINT-29;\n"
-"      check/gate --baseline F gate on NEW findings only, fail-closed)\n"
+            "omnicheck %s -- deterministic multi-language static analysis\n"
+            "\n"
+            "Usage:\n"
+            "  oc check [paths...] [options]\n"
+            "  oc graph [paths...] [--packs-dir DIR] [--coverage FILE]...\n"
+            "  oc packs [--packs-dir DIR]\n"
+            "  oc lsp [--packs-dir DIR] [--config K=V]      LSP 3.17 server over stdio\n"
+            "  oc mcp [--packs-dir DIR] [--config K=V]      MCP tools server over stdio\n"
+            "  oc compat --baseline DIR --current DIR       breaking-change gate (WBS 4.6)\n"
+            "  oc diff --baseline R1.json --current R2.json introduced/resolved/persistent\n"
+            "      report diff by fingerprint; --semantic adds advisory kernel scores (T3)\n"
+            "  oc brain create|record|advise|merge|info|entries|discard|reset|save\n"
+            "      advisory experience memory (T4)\n"
+            "  oc gate [paths...] [check flags]   the decision ledger (SPRINT-28)\n"
+            "      double-scan determinism + spine replay + receipt verification\n"
+            "  oc suppress add --report R --fingerprint FP --reason TEXT\n"
+            "      dismissal receipt into the spine store (SPRINT-28)\n"
+            "  oc explain <ID> | --list [--format json|human]\n"
+            "      the rule cards: what / why / how to fix (SPRINT-29)\n"
+            "  oc init [--preset strict|balanced|legacy] [--force]  the starter config\n"
+            "  oc baseline [paths...] --out FILE   write the ratchet artifact (SPRINT-29;\n"
+            "      check/gate --baseline F gate on NEW findings only, fail-closed)\n"
             "  oc pin create --request JSON [--class C]   decision pin (T5)\n"
-"  oc pin replay --id PIN | oc replay --id PIN  replay per REPLAY.md\n"
-"  oc pin list                                  deterministic listing\n"
-"  oc mutate [paths...] --test-cmd CMD          mutation engine (WBS 4.5)\n"
-"  oc --version | --help\n"
-"\n"
-"Options:\n"
-"  --packs-dir DIR   language pack directory (default: $OC_PACKS_DIR or ./packs)\n"
-"  --config K=V      pass option, e.g. --config OC001.max_lines=40\n"
-"  --triage          enable the OmniDecide rank-only sidecar (fail-open)\n"
-"  --triage-embedded run triage with the in-process embedded kernel\n"
-"                    (byte-identical protocol-v0; the sidecar keeps\n"
-"                    absolute precedence when OC_OMNIDECIDE_BIN is set)\n"
-"  --triage-explain  attach the 9 kernel rationale channels per\n"
-"                    finding (requires --triage-embedded; fail-open)\n"
-"  --triage-brain    consult the brain memory for advisory\n"
-"  --spine-gate      dismiss receipts annotate + gate the exit code\n"
-"  --spine-file F    spine store override (.oc-spine.json default)\n"
-"  --baseline F      the ratchet artifact: baselined findings skip the\n"
-"                    exit policy (check) or fail the gate on a NEW\n"
-"                    finding (SPRINT-29; missing/corrupt F fails closed)\n"
-"  --out FILE        the baseline artifact destination (oc baseline)\n"
-"                    experience-adjusted ranks (fail-open)\n"
-"  --fail-on LEVEL   info|warn|error (default warn) exit-1 threshold\n"
-"  --format FMT      json|human|llm|sarif (default json; llm = kernel-minified\n"
-"                    Markdown, T6; sarif = the reproducible SARIF 2.1.0, SPRINT-29)\n"
-"  (scan inputs and kernel resources: see below)\n"
-"\n",
+            "  oc pin replay --id PIN | oc replay --id PIN  replay per REPLAY.md\n"
+            "  oc pin list                                  deterministic listing\n"
+            "  oc mutate [paths...] --test-cmd CMD          mutation engine (WBS 4.5)\n"
+            "  oc --version | --help\n"
+            "\n"
+            "Options:\n"
+            "  --packs-dir DIR   language pack directory (default: $OC_PACKS_DIR or ./packs)\n"
+            "  --config K=V      pass option, e.g. --config OC001.max_lines=40\n"
+            "  --triage          enable the OmniDecide rank-only sidecar (fail-open)\n"
+            "  --triage-embedded run triage with the in-process embedded kernel\n"
+            "                    (byte-identical protocol-v0; the sidecar keeps\n"
+            "                    absolute precedence when OC_OMNIDECIDE_BIN is set)\n"
+            "  --triage-explain  attach the 9 kernel rationale channels per\n"
+            "                    finding (requires --triage-embedded; fail-open)\n"
+            "  --triage-brain    consult the brain memory for advisory\n"
+            "  --spine-gate      dismiss receipts annotate + gate the exit code\n"
+            "  --spine-file F    spine store override (.oc-spine.json default)\n"
+            "  --baseline F      the ratchet artifact: baselined findings skip the\n"
+            "                    exit policy (check) or fail the gate on a NEW\n"
+            "                    finding (SPRINT-29; missing/corrupt F fails closed)\n"
+            "  --out FILE        the baseline artifact destination (oc baseline)\n"
+            "                    experience-adjusted ranks (fail-open)\n"
+            "  --fail-on LEVEL   info|warn|error (default warn) exit-1 threshold\n"
+            "  --format FMT      json|human|llm|sarif (default json; llm = kernel-minified\n"
+            "                    Markdown, T6; sarif = the reproducible SARIF 2.1.0, SPRINT-29)\n"
+            "  (scan inputs and kernel resources: see below)\n"
+            "\n",
             OC_VERSION_STRING);
 }
 
 static void print_usage(FILE *out) {
     print_usage_commands(out);
-    fprintf(out,
-"scan inputs and kernel resources:\n"
-"  --coverage FILE   compose a coverage report (Istanbul, V8 or coverage.py\n"
-"                    JSON, go test -coverprofile text); repeatable;\n"
-"                    enables OC007 and graph coverage\n"
-"                    fields plus the CRAP leaderboard\n"
-"  --osv-snapshot FILE  vendored OSV snapshot for OC009 dep-vuln\n"
-"  --triage-lexicon FILE  kernel lexicon pack for triage (repeatable;\n"
-"                    sha256 recorded in the report; a kernel refusal\n"
-"                    is loud)\n"
-"  --triage-model FILE    kernel scoring-model file (128-byte v1);\n"
-"                    sha256 recorded; a kernel refusal is loud\n"
-"\n"
-"mutate options:\n"
-"  --test-cmd CMD    suite command run per mutant (required)\n"
-"  --timeout S       per-mutant timeout in seconds (default 30)\n"
-"  --cache FILE      per-mutant verdict cache (content-hash keyed)\n"
-"  --max-mutants N   cap executed mutants (0 = all; default 0)\n"
-"\n"
-"Exit codes: 0 clean, 1 findings >= threshold (check) or BREAKING\n"
-            "            (compat) or surviving mutants (mutate),\n"
-            "            2 tool error or file(s) that failed to parse cleanly.\n");
+    fprintf(out, "scan inputs and kernel resources:\n"
+                 "  --coverage FILE   compose a coverage report (Istanbul, V8 or coverage.py\n"
+                 "                    JSON, go test -coverprofile text); repeatable;\n"
+                 "                    enables OC007 and graph coverage\n"
+                 "                    fields plus the CRAP leaderboard\n"
+                 "  --osv-snapshot FILE  vendored OSV snapshot for OC009 dep-vuln\n"
+                 "  --triage-lexicon FILE  kernel lexicon pack for triage (repeatable;\n"
+                 "                    sha256 recorded in the report; a kernel refusal\n"
+                 "                    is loud)\n"
+                 "  --triage-model FILE    kernel scoring-model file (128-byte v1);\n"
+                 "                    sha256 recorded; a kernel refusal is loud\n"
+                 "\n"
+                 "mutate options:\n"
+                 "  --test-cmd CMD    suite command run per mutant (required)\n"
+                 "  --timeout S       per-mutant timeout in seconds (default 30)\n"
+                 "  --cache FILE      per-mutant verdict cache (content-hash keyed)\n"
+                 "  --max-mutants N   cap executed mutants (0 = all; default 0)\n"
+                 "\n"
+                 "Exit codes: 0 clean, 1 findings >= threshold (check) or BREAKING\n"
+                 "            (compat) or surviving mutants (mutate),\n"
+                 "            2 tool error or file(s) that failed to parse cleanly.\n");
 }
 
 static int fail_with_status(const oc_status *st) {
@@ -423,9 +423,8 @@ typedef struct {
 } brain_merge_args;
 
 /* (SPRINT-26) The brain subcommand roster. */
-static const char *const BRAIN_SUBS[] = {"create", "record",  "advise", "info",
-                                         "merge",  "entries", "discard", "reset",
-                                         "save"};
+static const char *const BRAIN_SUBS[] = {"create",  "record",  "advise", "info", "merge",
+                                         "entries", "discard", "reset",  "save"};
 
 /* (SPRINT-26) `sub` membership in the brain subcommand roster (NULL is
  * never known -- the caller prints the roster on failure). */
@@ -783,7 +782,8 @@ static int explain_emit(const char *id, int want_list, int want_json) {
     const oc_rulecard *cards = oc_rulecard_all(&n_cards);
     if (want_json)
         printf("{\"schema\":\"omnicheck.rulecard/v0\",\"tool\":\"omnicheck\","
-               "\"version\":\"%s\",\"cards\":[", OC_VERSION_STRING);
+               "\"version\":\"%s\",\"cards\":[",
+               OC_VERSION_STRING);
     int emitted = 0;
     for (size_t i = 0; i < n_cards; i++) {
         const oc_rulecard *card = &cards[i];
@@ -1041,7 +1041,7 @@ static int push_path(const char ***paths, size_t *n, size_t *cap, const char *p)
 
 typedef struct cli_state {
     check_options opt;
-    oc_projconf pc; /* SPRINT-29 B: the discovered project config */
+    oc_projconf pc;     /* SPRINT-29 B: the discovered project config */
     const char **paths; /* dynamically grown (BUGFIX N-1) */
     size_t n_paths, paths_cap;
     const char *cov_files[OC_CLI_MAX_COVERAGE];
@@ -1372,8 +1372,8 @@ static int cli_run_own_namespace(const char *cmd, int argc, char **argv) {
  * NOT an error -- every other command and every absent-file run stays
  * byte-identical. */
 static int cli_load_projconf(cli_state *cs, const char *cmd, oc_status *st) {
-    if (strcmp(cmd, "check") != 0 && strcmp(cmd, "gate") != 0 &&
-        strcmp(cmd, "graph") != 0 && strcmp(cmd, "packs") != 0)
+    if (strcmp(cmd, "check") != 0 && strcmp(cmd, "gate") != 0 && strcmp(cmd, "graph") != 0 &&
+        strcmp(cmd, "packs") != 0)
         return 0;
     char cwd[1024];
     if (!getcwd(cwd, sizeof(cwd)))
@@ -1430,9 +1430,8 @@ static int cmd_init(int argc, char **argv, oc_status *st) {
         fprintf(stderr, "omnicheck: unknown init option '%s'\n", a);
         return 2;
     }
-    return oc_projconf_write_preset(preset, force, OC_PROJECT_CONFIG_NAME, stdout, st) == OC_OK
-               ? 0
-               : 2;
+    return oc_projconf_write_preset(preset, force, OC_PROJECT_CONFIG_NAME, stdout, st) == OC_OK ? 0
+                                                                                                : 2;
 }
 
 /* (SPRINT-26) LSP server (Sprint 4, WBS 3.3): JSON-RPC over stdio until
@@ -1653,10 +1652,9 @@ static int cli_dispatch(const char *cmd, cli_state *cs, oc_status *st) {
 }
 
 /* (SPRINT-26) The top-level command roster (table dispatch). */
-static const char *const CLI_COMMANDS[] = {"check",  "graph",  "packs",   "lsp",     "mcp",
-                                           "compat", "diff",   "gate",    "brain",   "pin",
-                                           "replay", "suppress", "roadmap", "explain", "init",
-                                           "baseline", "mutate", NULL};
+static const char *const CLI_COMMANDS[] = {
+    "check", "graph",  "packs",    "lsp",     "mcp",     "compat", "diff",     "gate",   "brain",
+    "pin",   "replay", "suppress", "roadmap", "explain", "init",   "baseline", "mutate", NULL};
 
 static int cmd_is_known(const char *cmd) {
     for (size_t k = 0; CLI_COMMANDS[k]; k++)
@@ -1687,8 +1685,9 @@ static int cli_run(const char *cmd, int argc, char **argv) {
          * no-flag, no-file run) validates vacuously: byte-identity. */
         char badkey[64];
         if (oc_config_validate(&cs.opt.cfg, badkey, sizeof(badkey)) != 0) {
-            fprintf(stderr, "omnicheck: unknown budget key '%s' (the key must name a "
-                            "registered rule id and one of its budgets)\n",
+            fprintf(stderr,
+                    "omnicheck: unknown budget key '%s' (the key must name a "
+                    "registered rule id and one of its budgets)\n",
                     badkey[0] ? badkey : "(empty)");
             exit_code = 2;
         }

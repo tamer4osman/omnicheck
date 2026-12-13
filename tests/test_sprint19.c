@@ -875,9 +875,9 @@ static void unit_php_manifests(void) {
          * match); OC012/13 see the name. */
         CHECK(mj->n_deps == 3);
         CHECK(mj->eco == OC_ECO_PACKAGIST);
-        CHECK(mj->license == NULL); /* no licence field: OC010 material */
+        CHECK(mj->license == NULL);                  /* no licence field: OC010 material */
         CHECK_STR_EQ(mj->project_name, "acme/shop"); /* the OC013 self-exemption */
-        CHECK(mj->n_autoload_roots == 2); /* psr-4 + psr-0, as written */
+        CHECK(mj->n_autoload_roots == 2);            /* psr-4 + psr-0, as written */
         int saw_log = 0, saw_dev = 0, saw_gear_unpinned = 0;
         for (size_t i = 0; i < mj->n_deps; i++) {
             if (STR_EQ(mj->deps[i].name, "acme/log") && STR_EQ(mj->deps[i].version, "1.2.3"))

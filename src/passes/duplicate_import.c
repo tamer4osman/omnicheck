@@ -123,12 +123,13 @@ static oc_code run_duplicate_import(const oc_pass_ctx *ctx, oc_status *st) {
         size_t second = second_anchor(&state, i);
         if (second == state.n)
             continue; /* a single record: no duplicate */
-        char *msg = oc_arena_sprintf(ctx->arena, "The import '%s' is recorded more than "
-                                                 "once in this file", state.items[i].text);
+        char *msg = oc_arena_sprintf(ctx->arena,
+                                     "The import '%s' is recorded more than "
+                                     "once in this file",
+                                     state.items[i].text);
         if (!msg)
             return OC_ERR_ALLOC;
-        if (!syn_finding(ctx, st, "OC035", "duplicate-import", state.items[second].node, NULL,
-                         msg))
+        if (!syn_finding(ctx, st, "OC035", "duplicate-import", state.items[second].node, NULL, msg))
             return OC_ERR_ALLOC;
     }
     oc_status_clear(st);

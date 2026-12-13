@@ -152,7 +152,8 @@ int main(void) {
     oc_json *tsx = load_json(&arena, "/tmp/oc_s1_tsx.json");
     CHECK(tsx != NULL);
     CHECK(oc_json_as_num(oc_json_get(oc_json_get(tsx, "meta"), "files_analyzed"), -1) == 2);
-    CHECK(oc_json_as_num(oc_json_get(oc_json_get(tsx, "meta"), "files_with_parse_errors"), -1) == 0);
+    CHECK(oc_json_as_num(oc_json_get(oc_json_get(tsx, "meta"), "files_with_parse_errors"), -1) ==
+          0);
     CHECK(count_findings(tsx, "OC001") == 0);
     CHECK(count_findings(tsx, "OC021") == 2);
 

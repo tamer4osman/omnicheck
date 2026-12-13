@@ -198,8 +198,8 @@ static int pathid_elem_cmp(const void *elem, const void *key) {
 }
 
 static int is_file_node_idx(const oc_resolve_ctx *cx, const char *path) {
-    return oc_sorted_contains(cx->index.path, cx->index.n, sizeof(*cx->index.path),
-                              pathid_elem_cmp, path);
+    return oc_sorted_contains(cx->index.path, cx->index.n, sizeof(*cx->index.path), pathid_elem_cmp,
+                              path);
 }
 
 /* Longest analysis root that is a DIRECTORY ancestor of the file, for

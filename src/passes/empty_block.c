@@ -49,8 +49,10 @@ static int visit_empty_block(const oc_pass_ctx *ctx, oc_status *st, const syn_la
             continue;
         if (oc_syn_children(body) || container_has_comment(ctx, body))
             continue;
-        char *msg = oc_arena_sprintf(ctx->arena, "Empty %s body: the container holds no "
-                                                 "statement and no comment", oc_syn_kind(body));
+        char *msg = oc_arena_sprintf(ctx->arena,
+                                     "Empty %s body: the container holds no "
+                                     "statement and no comment",
+                                     oc_syn_kind(body));
         if (!msg)
             return 0;
         if (!syn_finding(ctx, st, "OC030", "empty-block", body, NULL, msg))

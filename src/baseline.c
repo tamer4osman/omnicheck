@@ -95,8 +95,7 @@ static oc_code baseline_parse(const char *path, const char *text, size_t len, oc
         goto out;
     }
     const oc_json *schema = oc_json_get(root, "schema");
-    if (!schema || schema->type != OC_JSON_STR ||
-        strcmp(schema->str, OC_BASELINE_SCHEMA) != 0) {
+    if (!schema || schema->type != OC_JSON_STR || strcmp(schema->str, OC_BASELINE_SCHEMA) != 0) {
         oc_status_set(st, OC_ERR_USAGE, "baseline '%s' must declare schema \"%s\"", path,
                       OC_BASELINE_SCHEMA);
         rc = OC_ERR_USAGE;
@@ -110,7 +109,7 @@ static oc_code baseline_parse(const char *path, const char *text, size_t len, oc
     }
     b->n = fps->n_items;
     if (b->n > 0) {
-        b->fps = (char (*)[OC_FINGERPRINT_HEX_LEN + 1])malloc(b->n * sizeof(*b->fps));
+        b->fps = (char(*)[OC_FINGERPRINT_HEX_LEN + 1]) malloc(b->n * sizeof(*b->fps));
         if (!b->fps) {
             oc_status_set(st, OC_ERR_ALLOC, "out of memory reading baseline '%s'", path);
             rc = OC_ERR_ALLOC;
@@ -173,8 +172,8 @@ void oc_baseline_destroy(oc_baseline *b) {
 /* The scan-pipeline seam: load (fail-closed), annotate, count. The
  * transient fingerprint array never outlives this call; the meta
  * counters and the file hash are all the report needs. */
-oc_code oc_scan_baseline_apply(const char *path, oc_finding_vec *findings,
-                               oc_scan_baseline *meta, oc_status *st) {
+oc_code oc_scan_baseline_apply(const char *path, oc_finding_vec *findings, oc_scan_baseline *meta,
+                               oc_status *st) {
     oc_baseline b;
     oc_code rc = oc_baseline_load(path, &b, st);
     if (rc != OC_OK) {
@@ -207,9 +206,9 @@ oc_code oc_scan_baseline_apply(const char *path, oc_finding_vec *findings,
 oc_code oc_baseline_write_from_findings(const oc_finding_vec *findings, const char *out_path,
                                         FILE *out, oc_status *st) {
     size_t n = findings->n;
-    char (*fps)[OC_FINGERPRINT_HEX_LEN + 1] = NULL;
+    char(*fps)[OC_FINGERPRINT_HEX_LEN + 1] = NULL;
     if (n > 0) {
-        fps = (char (*)[OC_FINGERPRINT_HEX_LEN + 1])malloc(n * sizeof(*fps));
+        fps = (char(*)[OC_FINGERPRINT_HEX_LEN + 1]) malloc(n * sizeof(*fps));
         if (!fps) {
             oc_status_set(st, OC_ERR_ALLOC, "out of memory collecting the baseline");
             return OC_ERR_ALLOC;
@@ -231,8 +230,9 @@ oc_code oc_baseline_write_from_findings(const oc_finding_vec *findings, const ch
         oc_status_set(st, OC_ERR_IO, "cannot write '%s'", out_path);
         return OC_ERR_IO;
     }
-    fprintf(f, "{\"schema\":\"%s\",\"tool\":\"omnicheck\",\"version\":\"%s\","
-               "\"fingerprint_count\":%zu,\"fingerprints\":[",
+    fprintf(f,
+            "{\"schema\":\"%s\",\"tool\":\"omnicheck\",\"version\":\"%s\","
+            "\"fingerprint_count\":%zu,\"fingerprints\":[",
             OC_BASELINE_SCHEMA, OC_VERSION_STRING, unique);
     int written = 0;
     for (size_t i = 0; i < n; i++) {

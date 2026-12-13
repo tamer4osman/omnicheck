@@ -796,7 +796,8 @@ static oc_code scan_report_phase(const oc_scan_options *opt, scan_impl *impl, oc
     /* SPRINT-29 D: the baseline ratchet (fail-closed; annotations only,
      * before the deterministic sort). */
     if (opt->baseline_file) {
-        oc_code brc = oc_scan_baseline_apply(opt->baseline_file, &res->findings, &res->baseline, st);
+        oc_code brc =
+            oc_scan_baseline_apply(opt->baseline_file, &res->findings, &res->baseline, st);
         if (brc != OC_OK)
             return st->code;
     }

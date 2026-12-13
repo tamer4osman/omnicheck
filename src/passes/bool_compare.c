@@ -21,8 +21,8 @@
 
 static const char *const OC028_OPS[] = {"==", "!=", "===", "!=="};
 
-static int visit_boolcmp(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                         oc_syn_node n, void *ud) {
+static int visit_boolcmp(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                         void *ud) {
     (void)ud;
     if (!syn_kind_in(oc_syn_kind(n), L->binops))
         return 1;

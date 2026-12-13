@@ -20,8 +20,8 @@
 
 static const char *const OC025_OPS[] = {"<", "<=", ">", ">=", "&&", "||"};
 
-static int visit_identical(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                           oc_syn_node n, void *ud) {
+static int visit_identical(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                           void *ud) {
     (void)ud;
     if (!syn_kind_in(oc_syn_kind(n), L->binops))
         return 1;
@@ -36,8 +36,10 @@ static int visit_identical(const oc_pass_ctx *ctx, oc_status *st, const syn_lang
     char *rt = lt ? syn_norm_text(r, ctx) : NULL;
     if (!lt || !rt || strcmp(lt, rt) != 0)
         return 1;
-    char *msg = oc_arena_sprintf(ctx->arena, "Identical operands around '%s': the expression "
-                                             "is constant as written", op);
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "Identical operands around '%s': the expression "
+                                 "is constant as written",
+                                 op);
     if (!msg)
         return 0;
     if (!syn_finding(ctx, st, "OC025", "identical-operands", n, NULL, msg))

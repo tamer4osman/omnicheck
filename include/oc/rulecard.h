@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 typedef struct oc_rulecard {
-    const char *id; /* "OC001" -- the pass registry key */
+    const char *id;   /* "OC001" -- the pass registry key */
     const char *what; /* what the rule detects (the mechanism) */
     const char *why;  /* why it matters (the defect/maintenance cost) */
     const char *fix;  /* how to fix it (and the honest policy-key way out) */

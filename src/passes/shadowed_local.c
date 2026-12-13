@@ -52,8 +52,9 @@ static int visit_function_shadowed(const oc_pass_ctx *ctx, oc_status *st, const 
         }
         if (!shadowed)
             continue;
-        char *msg = oc_arena_sprintf(ctx->arena, "The local '%s' shadows a declaration in an "
-                                                 "enclosing block of the same definition",
+        char *msg = oc_arena_sprintf(ctx->arena,
+                                     "The local '%s' shadows a declaration in an "
+                                     "enclosing block of the same definition",
                                      inner->text);
         if (!msg)
             return 0;

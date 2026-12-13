@@ -67,8 +67,9 @@ static int visit_identical_branches(const oc_pass_ctx *ctx, oc_status *st, const
     char *et = tt ? syn_norm_text(e, ctx) : NULL;
     if (!tt || !et || strlen(tt) == 0 || strcmp(tt, et) != 0)
         return 1;
-    char *msg = oc_arena_sprintf(ctx->arena, "The if and else branches are identical "
-                                             "(%zu characters): the condition selects nothing",
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "The if and else branches are identical "
+                                 "(%zu characters): the condition selects nothing",
                                  strlen(tt));
     if (!msg)
         return 0;
@@ -78,8 +79,8 @@ static int visit_identical_branches(const oc_pass_ctx *ctx, oc_status *st, const
 }
 
 static oc_code run_identical_branches(const oc_pass_ctx *ctx, oc_status *st) {
-    return syn_run_shape(ctx, st, ctx->pack ? ctx->pack->grammar : NULL,
-                         visit_identical_branches, NULL);
+    return syn_run_shape(ctx, st, ctx->pack ? ctx->pack->grammar : NULL, visit_identical_branches,
+                         NULL);
 }
 
 const oc_pass oc_pass_identical_branches = {

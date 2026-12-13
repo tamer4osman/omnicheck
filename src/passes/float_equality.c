@@ -18,8 +18,8 @@
 
 #include "syn_util.h"
 
-static int visit_floateq(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                         oc_syn_node n, void *ud) {
+static int visit_floateq(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                         void *ud) {
     (void)ud;
     if (!syn_kind_in(oc_syn_kind(n), L->binops))
         return 1;
@@ -36,9 +36,11 @@ static int visit_floateq(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *
     if (!lf && !rf)
         return 1;
     char *ft = syn_norm_text(lf ? l : r, ctx);
-    char *msg = ft ? oc_arena_sprintf(ctx->arena, "Equality comparison against the float literal "
-                                                 "'%s': binary floating point rounds, test a "
-                                                 "range instead", ft)
+    char *msg = ft ? oc_arena_sprintf(ctx->arena,
+                                      "Equality comparison against the float literal "
+                                      "'%s': binary floating point rounds, test a "
+                                      "range instead",
+                                      ft)
                    : NULL;
     if (!msg)
         return 0;

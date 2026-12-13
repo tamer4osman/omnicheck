@@ -96,9 +96,8 @@ static void gate_check_receipts(oc_gate_outcome *o, const oc_scan_result *res) {
         return;
     }
     c->pass = (res->spine.refused == 0);
-    snprintf(c->note, sizeof(c->note),
-             "%zu suppressed, %zu verified, %zu refused, %zu orphaned", res->spine.suppressed,
-             res->spine.verified, res->spine.refused, res->spine.orphaned);
+    snprintf(c->note, sizeof(c->note), "%zu suppressed, %zu verified, %zu refused, %zu orphaned",
+             res->spine.suppressed, res->spine.verified, res->spine.refused, res->spine.orphaned);
 }
 
 /* The brain check: the advisory outcome must be identical across the
@@ -130,10 +129,9 @@ static void gate_check_brain(oc_gate_outcome *o, const oc_scan_result *r1,
     snprintf(o->brain_sha256, sizeof(o->brain_sha256), "%s", sha);
     oc_gate_check *c = gate_add_check(o, "brain");
     c->pass = o->brain_deterministic && sha[0] != '\0';
-    snprintf(c->note, sizeof(c->note),
-             "advisory %s across the double scan (adjusted %zu, epoch %lld)",
-             o->brain_deterministic ? "deterministic" : "DRIFTED", r1->brain.adjusted,
-             r1->brain.epoch);
+    snprintf(
+        c->note, sizeof(c->note), "advisory %s across the double scan (adjusted %zu, epoch %lld)",
+        o->brain_deterministic ? "deterministic" : "DRIFTED", r1->brain.adjusted, r1->brain.epoch);
 }
 
 /* The baseline ratchet check (SPRINT-29 D): the scan already annotated
@@ -282,8 +280,8 @@ oc_code oc_gate_run(const oc_scan_options *base, FILE *out, oc_gate_outcome *o, 
         snprintf(dc->note, sizeof(dc->note), "%zu report bytes, byte-identical double scan", l1);
         oc_sha256_hex((const unsigned char *)d1, l1, o->report_sha256);
     } else {
-        snprintf(dc->note, sizeof(dc->note), "the two report renders differ (%zu vs %zu bytes)",
-                 l1, l2);
+        snprintf(dc->note, sizeof(dc->note), "the two report renders differ (%zu vs %zu bytes)", l1,
+                 l2);
     }
 
     gate_check_spine(o, &sopt, st);

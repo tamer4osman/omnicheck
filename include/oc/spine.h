@@ -65,16 +65,16 @@ oc_code oc_spine_cmd_list(const char *file, FILE *out, oc_status *st);
  * gate consults the dismiss pins of the store, replays every matched
  * receipt under the running kernel and annotates the findings. */
 typedef struct oc_spine_outcome {
-    int requested;    /* --spine-gate given (the report emits the block) */
-    int applied;      /* store consulted and annotations merged */
-    char file[512];   /* spine store path used */
-    char reason[192]; /* human explanation when !applied */
-    char sha256[65];  /* the store's content hash ("" when absent) */
-    size_t pins;      /* dismiss pins in the store */
+    int requested;     /* --spine-gate given (the report emits the block) */
+    int applied;       /* store consulted and annotations merged */
+    char file[512];    /* spine store path used */
+    char reason[192];  /* human explanation when !applied */
+    char sha256[65];   /* the store's content hash ("" when absent) */
+    size_t pins;       /* dismiss pins in the store */
     size_t suppressed; /* findings carrying a suppression annotation */
-    size_t verified;  /* receipts that replayed exact/semantic/foreign */
-    size_t refused;   /* receipts that mismatched (suppression refused) */
-    size_t orphaned;  /* dismiss pins that matched no current finding */
+    size_t verified;   /* receipts that replayed exact/semantic/foreign */
+    size_t refused;    /* receipts that mismatched (suppression refused) */
+    size_t orphaned;   /* dismiss pins that matched no current finding */
 } oc_spine_outcome;
 
 /* SPRINT-28 `oc suppress add --report R --fingerprint FP --reason TEXT
@@ -93,13 +93,13 @@ oc_code oc_spine_cmd_suppress_add(const char *file, const char *report_path,
  * `oc pin replay --all`). The walk replays EVERY pin under the running
  * kernel; the verdict classes follow REPLAY.md. */
 typedef struct oc_spine_verify {
-    char file[512];   /* store path used */
-    char sha256[65];  /* the store's content hash */
-    size_t total;     /* pins replayed (all kinds) */
+    char file[512];  /* store path used */
+    char sha256[65]; /* the store's content hash */
+    size_t total;    /* pins replayed (all kinds) */
     size_t exact;
     size_t semantic;
     size_t foreign;
-    size_t mismatch;  /* the non-betrayal gate: mismatch > 0 fails */
+    size_t mismatch; /* the non-betrayal gate: mismatch > 0 fails */
 } oc_spine_verify;
 
 /* SPRINT-28 `oc spine verify` core: replays every pin in the store and

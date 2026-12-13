@@ -25,11 +25,11 @@ int oc_config_set(oc_config *c, const char *key, const char *val) {
     }
     if (c->n == c->cap) {
         size_t cap = c->cap ? c->cap * 2 : 8;
-        char (*nk)[64] = (char (*)[64])realloc(c->keys, cap * sizeof(*nk));
+        char(*nk)[64] = (char(*)[64])realloc(c->keys, cap * sizeof(*nk));
         if (!nk)
             return 0;
         c->keys = nk; /* commit keys growth; oversized buffer stays safe */
-        char (*nv)[64] = (char (*)[64])realloc(c->vals, cap * sizeof(*nv));
+        char(*nv)[64] = (char(*)[64])realloc(c->vals, cap * sizeof(*nv));
         if (!nv)
             return 0; /* vals realloc failed: original buffer still valid */
         c->vals = nv;

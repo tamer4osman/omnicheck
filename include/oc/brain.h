@@ -69,7 +69,7 @@ extern "C" {
  * kernel's own shrunk bonuses in [-1,1]; the weights sum to 1.0, so the
  * combination stays in [-1,1] without a further clamp). Fixed constants:
  * the blend is part of the determinism contract, not a tuning knob. */
-#define OC_BRAIN_FP_WEIGHT 0.6
+#define OC_BRAIN_FP_WEIGHT  0.6
 #define OC_BRAIN_MSG_WEIGHT 0.4
 
 /* Outcome -> reward mapping for `oc brain record` (kernel clamps to

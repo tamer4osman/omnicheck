@@ -33,8 +33,10 @@ static int visit_function_unused(const oc_pass_ctx *ctx, oc_status *st, const sy
                 mentioned = 1;
         if (mentioned)
             continue;
-        char *msg = oc_arena_sprintf(ctx->arena, "The local '%s' is never mentioned after its "
-                                                 "declaration", d->text);
+        char *msg = oc_arena_sprintf(ctx->arena,
+                                     "The local '%s' is never mentioned after its "
+                                     "declaration",
+                                     d->text);
         if (!msg)
             return 0;
         if (!syn_finding(ctx, st, "OC033", "unused-local", d->name, d->text, msg))

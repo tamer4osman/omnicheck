@@ -756,7 +756,6 @@ static void cli_w4_comments(void) {
     }
 }
 
-
 /* ---------------------------------------------------------- W5 docs */
 /* The doc rules' positive and boundary-negative shapes: the stale tag
    fires once, the honest doc never does; the undocumented export

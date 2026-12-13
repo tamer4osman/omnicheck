@@ -211,29 +211,30 @@ typedef struct syn_lang {
      .nests = {"if_statement", "for_statement", "for_in_statement", "while_statement",             \
                "do_statement", "switch_statement", "ternary_expression"},                          \
      .breaks = {"catch_clause", "else_clause"},                                                    \
-     .logicals = {"binary_expression"}, \
-     .binops = {"binary_expression"}, \
-     .bools = {"true", "false"}, \
-     .literals = {"number", "true", "false", "null", "string"}, \
-     .floats = {"number"}, \
-     .ternaries = {"ternary_expression"}, \
-     .bodied = {"if_statement", "else_clause", "while_statement", "do_statement", "for_statement", "for_in_statement", "catch_clause"}, \
-     .bodies = {"statement_block"}, \
-     .switches = {"switch_statement"}, \
-     .decls = {"variable_declaration", "lexical_declaration"}, \
-     .idents = {"identifier", "shorthand_property_identifier",                \
-                "shorthand_property_identifier_pattern", "property_identifier"}, \
-     .importkinds = {"import_statement"}, \
-     .strings = {"string"}, \
-     .members = {"member_expression", "subscript_expression"}, \
-     .nulls = {"null"}, \
-     .nullnames = {NULL}, \
-     .loops = {"while_statement", "do_statement", "for_statement", "for_in_statement"}, \
-     .arms = {"switch_case"}, \
-     .fallarms = {"switch_case"}, \
-     .trycatch = {"try_statement"}, \
-     .calls = {"call_expression"}, \
-     .arglists = {"arguments"}, \
+     .logicals = {"binary_expression"},                                                            \
+     .binops = {"binary_expression"},                                                              \
+     .bools = {"true", "false"},                                                                   \
+     .literals = {"number", "true", "false", "null", "string"},                                    \
+     .floats = {"number"},                                                                         \
+     .ternaries = {"ternary_expression"},                                                          \
+     .bodied = {"if_statement", "else_clause", "while_statement", "do_statement", "for_statement", \
+                "for_in_statement", "catch_clause"},                                               \
+     .bodies = {"statement_block"},                                                                \
+     .switches = {"switch_statement"},                                                             \
+     .decls = {"variable_declaration", "lexical_declaration"},                                     \
+     .idents = {"identifier", "shorthand_property_identifier",                                     \
+                "shorthand_property_identifier_pattern", "property_identifier"},                   \
+     .importkinds = {"import_statement"},                                                          \
+     .strings = {"string"},                                                                        \
+     .members = {"member_expression", "subscript_expression"},                                     \
+     .nulls = {"null"},                                                                            \
+     .nullnames = {NULL},                                                                          \
+     .loops = {"while_statement", "do_statement", "for_statement", "for_in_statement"},            \
+     .arms = {"switch_case"},                                                                      \
+     .fallarms = {"switch_case"},                                                                  \
+     .trycatch = {"try_statement"},                                                                \
+     .calls = {"call_expression"},                                                                 \
+     .arglists = {"arguments"},                                                                    \
      .fncshapes = {"camel", "lower", "pascal"}}
 
 /* The C family rows (c / cpp) share one shape vocabulary; the two
@@ -260,28 +261,29 @@ typedef struct syn_lang {
      .nests = {"if_statement", "while_statement", "do_statement", "for_statement",                 \
                "switch_statement", "conditional_expression"},                                      \
      .breaks = {__VA_ARGS__},                                                                      \
-     .logicals = {"binary_expression"}, \
-     .binops = {"binary_expression"}, \
-     .bools = {"true", "false"}, \
-     .literals = {"number_literal", "true", "false", "null", "string_literal", "char_literal"}, \
-     .floats = {"number_literal"}, \
-     .ternaries = {"conditional_expression"}, \
-     .bodied = {"if_statement", "else_clause", "while_statement", "do_statement", "for_statement"}, \
-     .bodies = {"compound_statement"}, \
-     .switches = {"switch_statement"}, \
-     .decls = {"declaration"}, \
-     .idents = {"identifier"}, \
-     .importkinds = {"preproc_include"}, \
-     .strings = {"string_literal"}, \
-     .members = {"field_expression", "pointer_expression", "subscript_expression"}, \
-     .nulls = {"null"}, \
-     .nullnames = {"NULL", "nullptr"}, \
-     .loops = {"while_statement", "do_statement", "for_statement"}, \
-     .arms = {"case_statement"}, \
-     .fallarms = {"case_statement"}, \
-     .trycatch = {NULL}, \
-     .calls = {"call_expression"}, \
-     .arglists = {"argument_list"}, \
+     .logicals = {"binary_expression"},                                                            \
+     .binops = {"binary_expression"},                                                              \
+     .bools = {"true", "false"},                                                                   \
+     .literals = {"number_literal", "true", "false", "null", "string_literal", "char_literal"},    \
+     .floats = {"number_literal"},                                                                 \
+     .ternaries = {"conditional_expression"},                                                      \
+     .bodied = {"if_statement", "else_clause", "while_statement", "do_statement",                  \
+                "for_statement"},                                                                  \
+     .bodies = {"compound_statement"},                                                             \
+     .switches = {"switch_statement"},                                                             \
+     .decls = {"declaration"},                                                                     \
+     .idents = {"identifier"},                                                                     \
+     .importkinds = {"preproc_include"},                                                           \
+     .strings = {"string_literal"},                                                                \
+     .members = {"field_expression", "pointer_expression", "subscript_expression"},                \
+     .nulls = {"null"},                                                                            \
+     .nullnames = {"NULL", "nullptr"},                                                             \
+     .loops = {"while_statement", "do_statement", "for_statement"},                                \
+     .arms = {"case_statement"},                                                                   \
+     .fallarms = {"case_statement"},                                                               \
+     .trycatch = {NULL},                                                                           \
+     .calls = {"call_expression"},                                                                 \
+     .arglists = {"argument_list"},                                                                \
      .fncshapes = {"snake", "lower"}}
 
 static const syn_lang SYN_TABLES[] = {

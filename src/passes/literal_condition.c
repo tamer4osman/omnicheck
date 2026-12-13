@@ -18,8 +18,8 @@
 
 #include "syn_util.h"
 
-static int visit_litcond(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                         oc_syn_node n, void *ud) {
+static int visit_litcond(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                         void *ud) {
     (void)ud;
     const char *k = oc_syn_kind(n);
     if (!syn_kind_in(k, L->ifs) && !syn_kind_in(k, L->elifs))
@@ -28,8 +28,10 @@ static int visit_litcond(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *
     if (oc_syn_is_null(cond) || !syn_kind_in(oc_syn_kind(cond), L->literals))
         return 1;
     char *text = syn_norm_text(cond, ctx);
-    char *msg = text ? oc_arena_sprintf(ctx->arena, "The if-condition is the bare literal '%s': "
-                                                 "the branch is decided at parse time", text)
+    char *msg = text ? oc_arena_sprintf(ctx->arena,
+                                        "The if-condition is the bare literal '%s': "
+                                        "the branch is decided at parse time",
+                                        text)
                      : NULL;
     if (!msg)
         return 0;

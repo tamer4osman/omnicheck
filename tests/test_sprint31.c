@@ -83,10 +83,10 @@ static void unit_validator(void) {
     /* the empty config validates vacuously (the byte-identity basis) */
     CHECK(oc_config_validate(&c, err, sizeof(err)) == 0);
     /* every shipped budget key validates */
-    const char *ok[] = {"OC001.max_lines",    "OC004.max_complexity", "OC007.max_crap",
-                        "OC008.min_block",    "OC008.max_file_bytes", "OC008.max_groups",
-                        "OC022.max_depth",    "OC023.max_params",     "OC024.max_complexity",
-                        "OC036.min_count",    "OC036.min_length"};
+    const char *ok[] = {"OC001.max_lines", "OC004.max_complexity", "OC007.max_crap",
+                        "OC008.min_block", "OC008.max_file_bytes", "OC008.max_groups",
+                        "OC022.max_depth", "OC023.max_params",     "OC024.max_complexity",
+                        "OC036.min_count", "OC036.min_length"};
     for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
         CHECK(oc_config_set(&c, ok[i], "9") == 1);
         CHECK(oc_config_validate(&c, err, sizeof(err)) == 0);
@@ -135,8 +135,8 @@ static void cli_refuses_unknown_budget(void) {
     CHECK(run_cmd(cmd) == 2);
     /* an unknown suffix on a real rule refuses too */
     snprintf(cmd, sizeof(cmd),
-             "%s check %s/examples --packs-dir %s/packs --config OC001.foo=1 > /dev/null 2>&1",
-             bin, root, root);
+             "%s check %s/examples --packs-dir %s/packs --config OC001.foo=1 > /dev/null 2>&1", bin,
+             root, root);
     CHECK(run_cmd(cmd) == 2);
     /* a valid budget keeps its behavior (the corpus carries findings) */
     snprintf(cmd, sizeof(cmd),
@@ -231,8 +231,8 @@ static void cli_w2_flow(void) {
     for (size_t i = 0; i < sizeof(langs) / sizeof(langs[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint31/flow/%s", root, langs[i]);
         snprintf(out, sizeof(out), "/tmp/oc_s31_w2_%s.json", langs[i]);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == 1); /* warn findings present */
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -319,8 +319,8 @@ static void cli_w3_structures(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint31/struct2/%s", root, cases[i].dir);
         snprintf(out, sizeof(out), "/tmp/oc_s31_w3_%s.json", cases[i].dir);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == cases[i].exit_code);
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -333,8 +333,8 @@ static void cli_w3_structures(void) {
             size_t got = count_substr(data, needle);
             CHECK(got == (size_t)want[r]);
             if (got != (size_t)want[r])
-                fprintf(stderr, "  struct2 %s: %s counted %zu want %d\n", cases[i].dir, ids[r],
-                        got, want[r]);
+                fprintf(stderr, "  struct2 %s: %s counted %zu want %d\n", cases[i].dir, ids[r], got,
+                        want[r]);
         }
         free(data);
     }
@@ -378,8 +378,8 @@ static void cli_s32_naming(void) {
     for (size_t i = 0; i < sizeof(langs) / sizeof(langs[0]); i++) {
         snprintf(fix, sizeof(fix), "%s/tests/fixtures_sprint31/naming/%s", root, langs[i]);
         snprintf(out, sizeof(out), "/tmp/oc_s32_%s.json", langs[i]);
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null",
-                 bin, fix, packs, out);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json > %s 2>/dev/null", bin,
+                 fix, packs, out);
         CHECK(run_cmd(cmd) == 1);
         char *data = read_file(out);
         CHECK(data != NULL);
@@ -455,8 +455,8 @@ static void kernel_proof_w2(void) {
     /* 1. the fingerprint is stable across runs */
     char fp[32] = {0};
     {
-        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json 2>/dev/null", bin,
-                 fix, packs);
+        snprintf(cmd, sizeof(cmd), "%s check %s --packs-dir %s --format json 2>/dev/null", bin, fix,
+                 packs);
         FILE *fh = popen(cmd, "r");
         CHECK(fh != NULL);
         char buf[131072];

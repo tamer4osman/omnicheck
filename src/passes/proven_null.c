@@ -29,8 +29,10 @@ static int flow_on_deref(const oc_pass_ctx *ctx, oc_status *st, oc_syn_node memb
     char name[SYN_FLOW_NAME_CAP];
     if (!syn_text_bounded(recv, ctx, name, sizeof(name)))
         return 1;
-    char *msg = oc_arena_sprintf(ctx->arena, "'%s' is provably null here (its last write in this "
-                                            "scope is the null literal)", name);
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "'%s' is provably null here (its last write in this "
+                                 "scope is the null literal)",
+                                 name);
     if (!msg)
         return 0;
     if (!syn_finding(ctx, st, "OC037", "proven-null-deref", member, NULL, msg))

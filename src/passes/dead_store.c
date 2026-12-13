@@ -25,8 +25,10 @@ static int flow_on_dead(const oc_pass_ctx *ctx, oc_status *st, oc_syn_node ancho
     char name[SYN_FLOW_NAME_CAP];
     if (!syn_text_bounded(anchor, ctx, name, sizeof(name)))
         return 1;
-    char *msg = oc_arena_sprintf(ctx->arena, "The value stored to '%s' here is overwritten "
-                                            "before any read", name);
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "The value stored to '%s' here is overwritten "
+                                 "before any read",
+                                 name);
     if (!msg)
         return 0;
     /* the symbol rides the arena (the finding outlives this stack

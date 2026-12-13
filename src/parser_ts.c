@@ -28,7 +28,8 @@ static const char *const KIND_SIMPLE_IDENTIFIER = "simple_identifier";
 static const char *const KIND_CALL_EXPRESSION = "call_expression";
 static const char *const KIND_NAMESPACE_DECLARATION = "namespace_declaration";
 static const char *const KIND_PROPERTY_DECLARATION = "property_declaration";
-static const char *const KIND_FILE_SCOPED_NAMESPACE_DECLARATION = "file_scoped_namespace_declaration";
+static const char *const KIND_FILE_SCOPED_NAMESPACE_DECLARATION =
+    "file_scoped_namespace_declaration";
 static const char *const KIND_COMPILATION_UNIT = "compilation_unit";
 static const char *const MSG_OUT_MEMORY_BUILDING_GRAPH = "out of memory building graph";
 static const char *const KIND_EXPORT_CLAUSE = "export_clause";
@@ -3663,9 +3664,9 @@ static int csharp_type_is_toplevel(TSNode n) {
         if (strcmp(t, KIND_COMPILATION_UNIT) == 0)
             return 1;
         if (strcmp(t, KIND_NAMESPACE_DECLARATION) == 0 ||
-            strcmp(t, KIND_FILE_SCOPED_NAMESPACE_DECLARATION) == 0 || strcmp(t, "preproc_if") == 0 ||
-            strcmp(t, "preproc_elif") == 0 || strcmp(t, "preproc_else") == 0 ||
-            strcmp(t, "preproc_if_in_attribute_list") == 0) {
+            strcmp(t, KIND_FILE_SCOPED_NAMESPACE_DECLARATION) == 0 ||
+            strcmp(t, "preproc_if") == 0 || strcmp(t, "preproc_elif") == 0 ||
+            strcmp(t, "preproc_else") == 0 || strcmp(t, "preproc_if_in_attribute_list") == 0) {
             p = ts_node_parent(p);
             continue;
         }

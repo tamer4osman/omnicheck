@@ -22,8 +22,7 @@ static const oc_rulecard CARDS[] = {
      "split along the internal decision seams (extract cohesive phases into "
      "named functions); if the budget is wrong for the codebase, set "
      "OC001.max_lines explicitly -- never by silencing the finding"},
-    {"OC002",
-     "an open TODO / FIXME / HACK marker left in a comment",
+    {"OC002", "an open TODO / FIXME / HACK marker left in a comment",
      "unresolved intentions rot into misleading documentation; debt that is "
      "only a comment is invisible to planning and to every tool that triages "
      "by tracked state",
@@ -38,8 +37,7 @@ static const oc_rulecard CARDS[] = {
      "break the cycle at the weakest edge (the consumer that uses the least "
      "of its provider); move the shared types into a leaf module both sides "
      "may import"},
-    {"OC004",
-     "cyclomatic complexity above OC004.max_complexity (default 15)",
+    {"OC004", "cyclomatic complexity above OC004.max_complexity (default 15)",
      "complexity is the best-measured predictor of defect density; past the "
      "budget every added branch compounds the test burden quadratically (the "
      "CRAP term)",
@@ -354,8 +352,7 @@ static const oc_rulecard CARDS[] = {
      "add the break (or return) the arm is missing, or declare the "
      "intent with the conventional comment -- fall through -- where "
      "the fallthrough is the design"},
-    {"OC040",
-     "a plain assignment nested inside a call's argument subtree",
+    {"OC040", "a plain assignment nested inside a call's argument subtree",
      "the assignment's result is consumed by the call and the value a "
      "reader sees at the call site is not the variable's value after "
      "it (MISRA C 2012 Rule 13.4, Sonar S1121)",

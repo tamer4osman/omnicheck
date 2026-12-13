@@ -180,7 +180,7 @@ int main(void) {
     check(out && count_substr(out, "OC001 ") == 1 && count_substr(out, "OC024 ") == 1,
           "s29: every id appears exactly once");
     check(out && strstr(out, "OC001 ") != NULL && strstr(out, "OC024 ") != NULL &&
-          strstr(out, "OC001 ") < strstr(out, "OC024 "),
+              strstr(out, "OC001 ") < strstr(out, "OC024 "),
           "s29: the listing is in registry order (OC001 first, OC024 last)");
     free(out);
     out = NULL;
@@ -194,7 +194,7 @@ int main(void) {
     check(out && count_substr(out, "\"id\":\"OC") == OC_PASS_COUNT,
           "s29: the JSON list carries OC_PASS_COUNT card objects");
     check(out && strstr(out, "\"what\":") != NULL && strstr(out, "\"why\":") != NULL &&
-          strstr(out, "\"fix\":") != NULL && strstr(out, "\"description\":") != NULL,
+              strstr(out, "\"fix\":") != NULL && strstr(out, "\"description\":") != NULL,
           "s29: the JSON card carries description, what, why, fix");
     free(out);
     out = NULL;
@@ -203,8 +203,7 @@ int main(void) {
     size_t len2 = 0;
     rc = run_oc("explain --list --format json", &out2, &len2);
     int rc2 = run_oc("explain --list --format json", &out, &len);
-    check(rc == 0 && rc2 == 0 && out && out2 && len == len2 &&
-              memcmp(out, out2, len) == 0,
+    check(rc == 0 && rc2 == 0 && out && out2 && len == len2 && memcmp(out, out2, len) == 0,
           "s29: the JSON list is byte-identical across double runs");
     free(out2);
     out2 = NULL;
@@ -220,8 +219,7 @@ int main(void) {
 
     rc = run_oc("explain OC001", &out2, &len2);
     rc2 = run_oc("explain OC001", &out, &len);
-    check(rc == 0 && rc2 == 0 && out && out2 && len == len2 &&
-              memcmp(out, out2, len) == 0,
+    check(rc == 0 && rc2 == 0 && out && out2 && len == len2 && memcmp(out, out2, len) == 0,
           "s29: the human card is byte-identical across double runs");
     free(out2);
     out2 = NULL;
@@ -250,23 +248,21 @@ int main(void) {
                 fputs("  return s;\n}\n", g);
                 fclose(g);
 
-                snprintf(cmd, sizeof(cmd),
-                         "cp /tmp/s29_f48.c '%s/gen.c'", dir);
+                snprintf(cmd, sizeof(cmd), "cp /tmp/s29_f48.c '%s/gen.c'", dir);
                 check(system(cmd) == 0, "s29: fixture copy");
 
                 /* oc init: deterministic bytes, loud refusals */
                 snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' init --preset strict > '%s/s29_out.txt' 2>/dev/null",
-                         dir, OC_OC_BIN, OC_TEST_TMPDIR);
+                         "cd '%s' && '%s' init --preset strict > '%s/s29_out.txt' 2>/dev/null", dir,
+                         OC_OC_BIN, OC_TEST_TMPDIR);
                 rc = run_sh(cmd);
                 check(rc == 0, "s29: oc init --preset strict exits 0");
                 snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' init --preset strict > '%s/s29_out.txt' 2>/dev/null",
-                         dir, OC_OC_BIN, OC_TEST_TMPDIR);
+                         "cd '%s' && '%s' init --preset strict > '%s/s29_out.txt' 2>/dev/null", dir,
+                         OC_OC_BIN, OC_TEST_TMPDIR);
                 rc = run_sh(cmd);
                 check(rc == 2, "s29: oc init refuses to overwrite without --force");
-                snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' init --preset bogus > /dev/null 2>&1",
+                snprintf(cmd, sizeof(cmd), "cd '%s' && '%s' init --preset bogus > /dev/null 2>&1",
                          dir, OC_OC_BIN);
                 rc = run_sh(cmd);
                 check(rc == 2, "s29: an unknown init preset refuses loud");
@@ -320,8 +316,8 @@ int main(void) {
                     fclose(cf);
                 }
                 snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1",
-                         dir, OC_OC_BIN);
+                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1", dir,
+                         OC_OC_BIN);
                 rc = run_sh(cmd);
                 check(rc == 2, "s29: an unknown config key refuses loud (exit 2)");
 
@@ -331,8 +327,8 @@ int main(void) {
                     fclose(cf);
                 }
                 snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1",
-                         dir, OC_OC_BIN);
+                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1", dir,
+                         OC_OC_BIN);
                 rc = run_sh(cmd);
                 check(rc == 2, "s29: a corrupt config refuses loud (exit 2)");
 
@@ -342,8 +338,8 @@ int main(void) {
                     fclose(cf);
                 }
                 snprintf(cmd, sizeof(cmd),
-                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1",
-                         dir, OC_OC_BIN);
+                         "cd '%s' && '%s' check gen.c --format json > /dev/null 2>&1", dir,
+                         OC_OC_BIN);
                 rc = run_sh(cmd);
                 check(rc == 2, "s29: a wrong config schema refuses loud (exit 2)");
             }
@@ -365,8 +361,8 @@ int main(void) {
                  dir, dir, dir);
         run_sh(cmd);
         snprintf(cmd, sizeof(cmd),
-                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format sarif",
-                 dir, OC_OC_BIN, OC_REPO_ROOT);
+                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format sarif", dir,
+                 OC_OC_BIN, OC_REPO_ROOT);
         rc = run_capture(cmd, &out, &len);
         check(rc == 1 && out, "s29: the sarif scan exits 1 with findings");
         check(out && strstr(out, "\"version\":\"2.1.0\"") != NULL &&
@@ -387,12 +383,13 @@ int main(void) {
               "s29: the reproducibility contract: no absolute paths, no timestamps");
         /* the results count equals the json findings count on the same input */
         snprintf(cmd, sizeof(cmd),
-                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format json",
-                 dir, OC_OC_BIN, OC_REPO_ROOT);
+                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format json", dir, OC_OC_BIN,
+                 OC_REPO_ROOT);
         char *js = NULL;
         size_t jlen = 0;
         rc = run_capture(cmd, &js, &jlen);
-        check(js && out && count_substr(js, "\"fingerprint\":\"") == count_substr(out, "\"ruleId\":\""),
+        check(js && out &&
+                  count_substr(js, "\"fingerprint\":\"") == count_substr(out, "\"ruleId\":\""),
               "s29: sarif results count equals json findings count");
         free(js);
         js = NULL;
@@ -487,8 +484,8 @@ int main(void) {
 
         /* flag-off byte identity: no baseline keys anywhere */
         snprintf(cmd, sizeof(cmd),
-                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format json",
-                 dir, OC_OC_BIN, OC_REPO_ROOT);
+                 "cd '%s' && '%s' check gen.c --packs-dir '%s/packs' --format json", dir, OC_OC_BIN,
+                 OC_REPO_ROOT);
         rc = run_capture(cmd, &out, &len);
         check(rc == 1 && out && strstr(out, "baseline") == NULL,
               "s29: without the flag the report carries NO baseline keys");
@@ -529,8 +526,8 @@ int main(void) {
 
         /* the argument gate: --out required; --baseline refused */
         snprintf(cmd, sizeof(cmd),
-                 "cd '%s' && '%s' baseline gen.c --packs-dir '%s/packs' > /dev/null 2>&1",
-                 dir, OC_OC_BIN, OC_REPO_ROOT);
+                 "cd '%s' && '%s' baseline gen.c --packs-dir '%s/packs' > /dev/null 2>&1", dir,
+                 OC_OC_BIN, OC_REPO_ROOT);
         rc = run_sh(cmd);
         check(rc == 2, "s29: baseline without --out refuses loud");
         snprintf(cmd, sizeof(cmd),

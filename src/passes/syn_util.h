@@ -723,10 +723,9 @@ static inline oc_syn_node syn_unwrap_parens(oc_syn_node n) {
  * cpp condition_clause unwrapped, and every parenthesized wrapper
  * stripped. */
 static inline oc_syn_node syn_cond_node(const syn_lang *L, oc_syn_node stmt) {
-    oc_syn_node cond = L->cond_field
-                           ? syn_child_field(stmt, L->cond_field)
-                           : (oc_syn_children(stmt) ? oc_syn_child(stmt, 0)
-                                                    : oc_syn_node_invalid());
+    oc_syn_node cond =
+        L->cond_field ? syn_child_field(stmt, L->cond_field)
+                      : (oc_syn_children(stmt) ? oc_syn_child(stmt, 0) : oc_syn_node_invalid());
     if (oc_syn_is_null(cond))
         return cond;
     if (strcmp(oc_syn_kind(cond), "condition_clause") == 0)
@@ -774,11 +773,11 @@ static inline int syn_tern_branches(oc_syn_node n, oc_syn_node *t, oc_syn_node *
 #define SYN_DECL_NAMES_MAX   16
 
 typedef struct syn_scope_decl {
-    oc_syn_node node;     /* the declaration (anchoring uses the name) */
-    oc_syn_node name;     /* the declared-name identifier node */
-    const char *text;     /* the name's source text (arena-owned) */
-    uint32_t end_byte;    /* mentions must START after this byte */
-    uint32_t block;       /* the directly-enclosing container id */
+    oc_syn_node node;  /* the declaration (anchoring uses the name) */
+    oc_syn_node name;  /* the declared-name identifier node */
+    const char *text;  /* the name's source text (arena-owned) */
+    uint32_t end_byte; /* mentions must START after this byte */
+    uint32_t block;    /* the directly-enclosing container id */
 } syn_scope_decl;
 
 typedef struct syn_scope_ident {
@@ -862,8 +861,7 @@ static inline size_t syn_collect_nodes(oc_syn_node root, const syn_lang *L, cons
             continue;
         if (syn_is_comment(oc_syn_kind(c)))
             continue;
-        int hit = kind ? strcmp(oc_syn_kind(c), kind) == 0
-                       : syn_kind_in(oc_syn_kind(c), L->idents);
+        int hit = kind ? strcmp(oc_syn_kind(c), kind) == 0 : syn_kind_in(oc_syn_kind(c), L->idents);
         if (hit) {
             out[cnt++] = c;
             continue;
@@ -1053,8 +1051,8 @@ static inline int syn_scope_record(const oc_pass_ctx *ctx, const syn_lang *L, oc
 }
 
 /* The recursive walk body (declared before the entry point below). */
-static inline int syn_scope_collect_inner(const oc_pass_ctx *ctx, const syn_lang *L,
-                                          oc_syn_node n, syn_scope_fn *out, uint32_t depth) {
+static inline int syn_scope_collect_inner(const oc_pass_ctx *ctx, const syn_lang *L, oc_syn_node n,
+                                          syn_scope_fn *out, uint32_t depth) {
     if (oc_syn_is_null(n) || out->overflow)
         return 1;
     const char *k = oc_syn_kind(n);
@@ -1271,8 +1269,8 @@ static inline int syn_flow_is_null_fact(const syn_lang *L, oc_syn_node n, const 
  * of the spellings -- the ladder is verified against node-types.json
  * per grammar row). The invalid node when none. */
 static inline oc_syn_node syn_member_receiver(oc_syn_node n) {
-    static const char *const FIELDS[] = {"argument", "object", "value", "operand", "receiver",
-                                         "expression", NULL};
+    static const char *const FIELDS[] = {"argument", "object",     "value", "operand",
+                                         "receiver", "expression", NULL};
     for (size_t i = 0; FIELDS[i]; i++) {
         oc_syn_node r = syn_child_field(n, FIELDS[i]);
         if (!oc_syn_is_null(r))
@@ -1447,8 +1445,7 @@ static inline size_t syn_write_facts_assign_left(const syn_lang *L, oc_syn_node 
     if (!all_idents || ch == 0)
         return cnt; /* the attribute/subscript target: no variable write */
     for (uint32_t i = 0; i < ch; i++)
-        syn_write_fact(L, oc_syn_child(left, i), right, ctx, names, max, &cnt, has_init,
-                       init_null);
+        syn_write_fact(L, oc_syn_child(left, i), right, ctx, names, max, &cnt, has_init, init_null);
     return cnt;
 }
 
@@ -1684,8 +1681,8 @@ static int syn_flow_visit_ident(const oc_pass_ctx *ctx, oc_status *st, const syn
 }
 
 /* One write-target record (bounded; 0 when the name exceeds the cap). */
-static inline void syn_flow_record_target(char names[][SYN_FLOW_NAME_CAP], size_t max,
-                                          size_t *cnt, oc_syn_node nm, const oc_pass_ctx *ctx) {
+static inline void syn_flow_record_target(char names[][SYN_FLOW_NAME_CAP], size_t max, size_t *cnt,
+                                          oc_syn_node nm, const oc_pass_ctx *ctx) {
     if (*cnt >= max)
         return;
     char buf[SYN_FLOW_NAME_CAP];
@@ -1699,8 +1696,8 @@ static inline void syn_flow_record_target(char names[][SYN_FLOW_NAME_CAP], size_
 /* The plain-assignment write target (the left field where the grammar
  * names it, the first named child where it does not). */
 static inline void syn_flow_assign_target(const syn_lang *L, oc_syn_node n,
-                                          char names[][SYN_FLOW_NAME_CAP], size_t max,
-                                          size_t *cnt, const oc_pass_ctx *ctx) {
+                                          char names[][SYN_FLOW_NAME_CAP], size_t max, size_t *cnt,
+                                          const oc_pass_ctx *ctx) {
     oc_syn_node left = syn_child_field(n, "left");
     if (oc_syn_is_null(left)) {
         uint32_t ch = oc_syn_children(n);
@@ -1715,9 +1712,8 @@ static inline void syn_flow_assign_target(const syn_lang *L, oc_syn_node n,
  * declaration names, bounded): the loop-entry contract's collector --
  * a loop body runs with the state its own earlier iterations left. */
 static inline size_t syn_flow_write_targets(const syn_lang *L, oc_syn_node root,
-                                            const oc_pass_ctx *ctx,
-                                            char names[][SYN_FLOW_NAME_CAP], size_t max,
-                                            int *overflow) {
+                                            const oc_pass_ctx *ctx, char names[][SYN_FLOW_NAME_CAP],
+                                            size_t max, int *overflow) {
     oc_syn_node stack[64];
     size_t sp = 0, cnt = 0;
     stack[sp++] = root;
@@ -1911,8 +1907,8 @@ static inline int syn_flow_gate(const syn_lang *L, oc_syn_node n, const char *k,
  * the alternative-arm frames for the control constructs (ifs and
  * loops ride nests, the else/catch links ride breaks), and the
  * loop-entry contract for the loop kinds. */
-static int syn_flow_descend(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L,
-                            oc_syn_node n, const char *k, syn_flow *fl, int depth) {
+static int syn_flow_descend(const oc_pass_ctx *ctx, oc_status *st, const syn_lang *L, oc_syn_node n,
+                            const char *k, syn_flow *fl, int depth) {
     int pushed = 0;
     if (depth > 0 && syn_kind_in(k, L->bodies)) {
         fl->depth++;

@@ -18,8 +18,7 @@ extern "C" {
  * foreign document, a missing findings array or an unknown fingerprint
  * (missing_reason completes the loud message). */
 oc_code oc_report_resolve_finding(oc_arena *a, const char *report_path, const char *fingerprint,
-                                  const char **message, const char *missing_reason,
-                                  oc_status *st);
+                                  const char **message, const char *missing_reason, oc_status *st);
 
 #ifdef __cplusplus
 }

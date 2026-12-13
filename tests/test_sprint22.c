@@ -988,7 +988,7 @@ static void unit_kt_pack_shape(void) {
         CHECK(STR_EQ(kt->extensions[1], ".kts"));
         CHECK(STR_EQ(kt->extensions[2], ".ktm"));
         CHECK(kt->n_entry_points == 0); /* the main parse fact claims */
-        CHECK(kt->n_passes == 34); /* sprint-32 W2: +OC041 rides the kotlin pack too */
+        CHECK(kt->n_passes == 34);      /* sprint-32 W2: +OC041 rides the kotlin pack too */
         CHECK(STR_EQ(kt->passes[0], "OC001"));
         CHECK(STR_EQ(kt->passes[10], "OC011"));
         /* the pack routes a .kt file */

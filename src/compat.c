@@ -11,6 +11,9 @@
 #include "oc/parser.h"
 #include "oc/surface.h"
 
+/* SPRINT-30 W4 dogfood: the repeated literals this file's gate named. */
+static const char *const MSG_CHANGED_PARAM_COUNT = "changed-param-count";
+
 /* One analyzed side of the diff: the file set, the parsed graph (for
  * function nodes) and the export records. All arena-owned. Paths are
  * compared RELATIVE to the side's analysis root, so v1/ and v2/ trees
@@ -74,6 +77,65 @@ static int side_record_grammar(compat_side *s, const char *path, const char *gra
     return 1;
 }
 
+/* (SPRINT-26) one discovered file of a side: the SPRINT-21 C/C++ header
+ * routing (parse facts + root default) BEFORE the grammar is recorded,
+ * so the side record and the parse see the same pack the scan would
+ * route; then the parse into the side's graph + surface vecs. `data`
+ * is this helper's scratch and is freed on every path. Not-routable
+ * files are skipped silently (OC_OK), as before. */
+static oc_code side_parse_file(compat_side *s, oc_pack_set *packs, oc_parser *parser,
+                               const char *path, char *data, size_t len, oc_arena *a,
+                               oc_status *st) {
+    const oc_pack *pack = oc_packs_route_source(
+        packs, path, data, len, (const char *const *)s->files.items, s->files.n, a, NULL);
+    if (!pack) {
+        free(data);
+        return OC_OK;
+    }
+    if (!side_record_grammar(s, path, pack->grammar)) {
+        free(data);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory recording file grammar");
+        return OC_ERR_ALLOC;
+    }
+    oc_parser_input in;
+    memset(&in, 0, sizeof(in));
+    in.path = path;
+    in.source = data;
+    in.len = len;
+    in.grammar = pack->grammar;
+    oc_parse_out out;
+    memset(&out, 0, sizeof(out));
+    out.binds = &s->binds;
+    out.exports = &s->exports;
+    out.hints = &s->hints;
+    oc_code rc = oc_parser_parse_file(parser, &in, &s->graph, &out, st);
+    free(data);
+    return rc;
+}
+
+/* (SPRINT-26) the per-file parse loop of one side: route each
+ * discovered file to its pack, record the grammar, parse into the
+ * side's graph + surface vecs. The loop stops at the first hard error
+ * and its code is returned (OC_OK otherwise, exactly as before). */
+static oc_code side_parse_all(compat_side *s, oc_pack_set *packs, oc_parser *parser, oc_arena *a,
+                              oc_status *st) {
+    oc_code rc = OC_OK;
+    for (size_t i = 0; i < s->files.n; i++) {
+        const oc_pack *pack = oc_packs_match_path(packs, s->files.items[i]);
+        if (!pack)
+            continue;
+        char *data = NULL;
+        size_t len = 0;
+        rc = oc_read_file(s->files.items[i], &data, &len, st);
+        if (rc != OC_OK)
+            break;
+        rc = side_parse_file(s, packs, parser, s->files.items[i], data, len, a, st);
+        if (rc != OC_OK)
+            break;
+    }
+    return rc;
+}
+
 /* Import binding records are collected but never resolved here: the
  * compat gate is a pure surface diff (see compat.h). */
 static oc_code side_build(compat_side *s, const char *root, const char *packs_dir, oc_arena *a,
@@ -97,46 +159,7 @@ static oc_code side_build(compat_side *s, const char *root, const char *packs_di
         oc_packs_destroy(&packs);
         return st->code;
     }
-    for (size_t i = 0; i < s->files.n; i++) {
-        const oc_pack *pack = oc_packs_match_path(&packs, s->files.items[i]);
-        if (!pack)
-            continue;
-        char *data = NULL;
-        size_t len = 0;
-        rc = oc_read_file(s->files.items[i], &data, &len, st);
-        if (rc != OC_OK)
-            break;
-        /* SPRINT-21: the C/C++ header routing (parse facts + root
-         * default) BEFORE the grammar is recorded, so the side record
-         * and the parse see the same pack the scan would route. */
-        pack = oc_packs_route_source(&packs, s->files.items[i], data, len,
-                                     (const char *const *)s->files.items, s->files.n, a, NULL);
-        if (!pack) {
-            free(data);
-            continue;
-        }
-        if (!side_record_grammar(s, s->files.items[i], pack->grammar)) {
-            oc_packs_destroy(&packs);
-            oc_parser_free(parser);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory recording file grammar");
-            return OC_ERR_ALLOC;
-        }
-        oc_parser_input in;
-        memset(&in, 0, sizeof(in));
-        in.path = s->files.items[i];
-        in.source = data;
-        in.len = len;
-        in.grammar = pack->grammar;
-        oc_parse_out out;
-        memset(&out, 0, sizeof(out));
-        out.binds = &s->binds;
-        out.exports = &s->exports;
-        out.hints = &s->hints;
-        rc = oc_parser_parse_file(parser, &in, &s->graph, &out, st);
-        free(data);
-        if (rc != OC_OK)
-            break;
-    }
+    rc = side_parse_all(s, &packs, parser, a, st);
     oc_packs_destroy(&packs);
     oc_parser_free(parser);
     return rc;
@@ -323,6 +346,32 @@ static int rendered_sig_cmp(const void *pa, const void *pb) {
     return strcmp(x->text, y->text);
 }
 
+/* (SPRINT-26) 1 when both signatures carry the identical (name,type)
+ * parameter sequence (arity already known equal). */
+static int sig_identical(const oc_node *b, const oc_node *c) {
+    for (size_t i = 0; i < b->n_params; i++)
+        if (!param_same(&b->params[i], &c->params[i]))
+            return 0;
+    return 1;
+}
+
+/* (SPRINT-26) the reorder arm: 1 when every baseline param has a
+ * same-shape match on the current side (the (name,type) multisets are
+ * equal, the order is not). */
+static int sig_multiset_eq(const oc_node *b, const oc_node *c) {
+    for (size_t i = 0; i < b->n_params; i++) {
+        int hit = 0;
+        for (size_t j = 0; j < c->n_params; j++)
+            if (param_same(&b->params[i], &c->params[j])) {
+                hit = 1;
+                break;
+            }
+        if (!hit)
+            return 0;
+    }
+    return 1;
+}
+
 /* Compares two KNOWN same-length signatures. Returns 1 with a finding
  * (kind/detail/breaking), 0 when identical or not comparable. Kind
  * precedence per the contract: reorder > type > rename. */
@@ -330,32 +379,15 @@ static int sig_compare(oc_arena *a, cgram fam, const oc_node *b, const oc_node *
                        const char **kind, const char **detail, int *breaking) {
     size_t bn = b->n_params, cn = c->n_params;
     if (bn != cn) { /* unreachable for the single-signature caller; kept total */
-        *kind = "changed-param-count";
+        *kind = MSG_CHANGED_PARAM_COUNT;
         *detail = oc_arena_sprintf(a, "arity %zu -> %zu", bn, cn);
         *breaking = 1;
         return *detail != NULL;
     }
-    int identical = 1;
-    for (size_t i = 0; i < bn; i++)
-        if (!param_same(&b->params[i], &c->params[i])) {
-            identical = 0;
-            break;
-        }
-    if (identical)
+    if (sig_identical(b, c))
         return 0;
     /* reorder: same (name,type) multiset, different order */
-    int multiset_eq = 1;
-    for (size_t i = 0; i < bn && multiset_eq; i++) {
-        int hit = 0;
-        for (size_t j = 0; j < cn; j++)
-            if (param_same(&b->params[i], &c->params[j])) {
-                hit = 1;
-                break;
-            }
-        if (!hit)
-            multiset_eq = 0;
-    }
-    if (multiset_eq) {
+    if (sig_multiset_eq(b, c)) {
         *kind = "param-reordered";
         *detail = oc_arena_sprintf(a, "parameter order changed");
         *breaking = 1;
@@ -385,22 +417,38 @@ static int sig_compare(oc_arena *a, cgram fam, const oc_node *b, const oc_node *
     return 0;
 }
 
-static int push_change(change **arr, size_t *n, size_t *cap, const char *kind, const char *path,
-                       const char *symbol, const char *detail) {
-    if (*n == *cap) {
-        size_t nc = *cap ? *cap * 2 : 16;
-        change *na = (change *)realloc(*arr, nc * sizeof(change));
+/* (SPRINT-26) one dynamically grown change list (the SPRINT-17
+ * signature findings are not bounded by either side alone). */
+typedef struct change_list {
+    change *items;
+    size_t n, cap;
+} change_list;
+
+static int push_change(change_list *l, const char *kind, const char *path, const char *symbol,
+                       const char *detail) {
+    if (l->n == l->cap) {
+        size_t nc = l->cap ? l->cap * 2 : 16;
+        change *na = (change *)realloc(l->items, nc * sizeof(change));
         if (!na)
             return 0;
-        *arr = na;
-        *cap = nc;
+        l->items = na;
+        l->cap = nc;
     }
-    (*arr)[*n].kind = kind;
-    (*arr)[*n].path = path;
-    (*arr)[*n].symbol = symbol;
-    (*arr)[*n].detail = detail;
-    (*n)++;
+    l->items[l->n].kind = kind;
+    l->items[l->n].path = path;
+    l->items[l->n].symbol = symbol;
+    l->items[l->n].detail = detail;
+    l->n++;
     return 1;
+}
+
+/* (SPRINT-26) one change appended to the breaking list when
+ * `is_breaking`, the informational list otherwise (the classified
+ * push shared by every signature finding). */
+static int push_classified(change_list *breaking, change_list *info, int is_breaking,
+                           const char *kind, const char *path, const char *name,
+                           const char *detail) {
+    return push_change(is_breaking ? breaking : info, kind, path, name, detail);
 }
 
 /* Collects the function nodes of side `s` at rel path `path` with name
@@ -440,171 +488,400 @@ static int sig_has_arity(const oc_node *n, size_t arity) {
     return n->params != NULL && n->n_params == arity;
 }
 
+/* (SPRINT-26) 1 when an earlier group entry already carried this arity
+ * (with a known signature): the distinct-arity loop processes each
+ * arity once. */
+static int arity_seen_before(const oc_node **group, size_t i, size_t A) {
+    for (size_t j = 0; j < i; j++)
+        if (group[j]->params && group[j]->n_params == A)
+            return 1;
+    return 0;
+}
+
+/* (SPRINT-26) the number of group nodes whose signature is known and
+ * has arity A. */
+static size_t arity_count(const oc_node **group, size_t n, size_t A) {
+    size_t cnt = 0;
+    for (size_t j = 0; j < n; j++)
+        if (sig_has_arity(group[j], A))
+            cnt++;
+    return cnt;
+}
+
+/* (SPRINT-26) the arity-A signatures of one group rendered, in group
+ * order, into `out` (already sized by arity_count). Returns 0 on OOM. */
+static int render_arity_sigs(oc_arena *a, const oc_node **group, size_t n, size_t A,
+                             rendered_sig *out) {
+    size_t k = 0;
+    for (size_t j = 0; j < n; j++)
+        if (sig_has_arity(group[j], A)) {
+            out[k].n = group[j];
+            out[k].text = sig_render(a, group[j]);
+            if (!out[k].text)
+                return 0;
+            k++;
+        }
+    return 1;
+}
+
+/* (SPRINT-27 W6) the signature-diff context, one struct instead of the
+ * ten threaded parameters (the OC023 self-scan finding): the engine
+ * handles (arena, family, the two change lists) and the per-group
+ * frame (both sides' node groups and the (path, name) identity). The
+ * group frame is refreshed by diff_signatures before each
+ * sig_diff_group call; everything below reads the struct. */
+typedef struct sig_ctx {
+    oc_arena *a;
+    cgram fam;
+    change_list *breaking, *info;
+    const oc_node **bgroup, **cgroup;
+    size_t bn_group, cn_group;
+    const char *path, *name;
+} sig_ctx;
+
+/* (SPRINT-26) the same-arity overload arm: both sides' arity-A
+ * signatures rendered, canonically sorted, compared pairwise. */
+static int sig_overload_set_pair(sig_ctx *cx, size_t A, size_t b_cnt, size_t c_cnt) {
+    rendered_sig *bs = (rendered_sig *)oc_arena_alloc(cx->a, b_cnt * sizeof(*bs));
+    rendered_sig *cs = (rendered_sig *)oc_arena_alloc(cx->a, c_cnt * sizeof(*cs));
+    if (!bs || !cs)
+        return 0;
+    if (!render_arity_sigs(cx->a, cx->bgroup, cx->bn_group, A, bs) ||
+        !render_arity_sigs(cx->a, cx->cgroup, cx->cn_group, A, cs))
+        return 0;
+    qsort(bs, b_cnt, sizeof(*bs), rendered_sig_cmp);
+    qsort(cs, c_cnt, sizeof(*cs), rendered_sig_cmp);
+    for (size_t j = 0; j < b_cnt; j++) {
+        const char *kind = NULL, *detail = NULL;
+        int is_breaking = 0;
+        if (sig_compare(cx->a, cx->fam, bs[j].n, cs[j].n, &kind, &detail, &is_breaking) &&
+            !push_classified(cx->breaking, cx->info, is_breaking, kind, cx->path, cx->name, detail))
+            return 0;
+    }
+    return 1;
+}
+
+/* (SPRINT-26) one baseline arity A of an overload family: the counts
+ * decide -- the whole arity set removed (breaking), the overload count
+ * changed (informational), or the same count paired by canonical text. */
+static int sig_diff_one_arity(sig_ctx *cx, size_t A, size_t b_cnt, size_t c_cnt) {
+    if (c_cnt == 0) {
+        char *d = oc_arena_sprintf(cx->a, "arity %zu signature set removed", A);
+        if (!d)
+            return 0;
+        return push_change(cx->breaking, MSG_CHANGED_PARAM_COUNT, cx->path, cx->name, d);
+    }
+    if (c_cnt != b_cnt) {
+        char *d = oc_arena_sprintf(cx->a, "arity %zu overloads %zu -> %zu", A, b_cnt, c_cnt);
+        if (!d)
+            return 0;
+        return push_change(cx->info, c_cnt < b_cnt ? "removed-overload" : "added-overload",
+                           cx->path, cx->name, d);
+    }
+    /* same arity, same count: pair by canonical text */
+    return sig_overload_set_pair(cx, A, b_cnt, c_cnt);
+}
+
+/* (SPRINT-26) the brand-new arities of the current side: every arity
+ * with no baseline counterpart and not already processed. */
+static int sig_overload_added_arities(sig_ctx *cx) {
+    for (size_t i = 0; i < cx->cn_group; i++) {
+        const oc_node *c = cx->cgroup[i];
+        if (c->params == NULL)
+            continue;
+        size_t A = c->n_params;
+        if (arity_count(cx->bgroup, cx->bn_group, A) > 0 || arity_seen_before(cx->cgroup, i, A))
+            continue;
+        char *d = oc_arena_sprintf(cx->a, "arity %zu added", A);
+        if (!d)
+            return 0;
+        if (!push_change(cx->info, "added-overload", cx->path, cx->name, d))
+            return 0;
+    }
+    return 1;
+}
+
+/* (SPRINT-26) the overload-family diff (Java, C#): each distinct
+ * baseline arity is diffed as a signature SET, then brand-new arities
+ * on the current side are reported as additions. */
+static int sig_diff_overloads(sig_ctx *cx) {
+    /* distinct baseline arities */
+    for (size_t i = 0; i < cx->bn_group; i++) {
+        const oc_node *b = cx->bgroup[i];
+        if (b->params == NULL)
+            continue;
+        size_t A = b->n_params;
+        if (arity_seen_before(cx->bgroup, i, A))
+            continue; /* arity already processed */
+        size_t b_cnt = arity_count(cx->bgroup, cx->bn_group, A);
+        size_t c_cnt = arity_count(cx->cgroup, cx->cn_group, A);
+        if (!sig_diff_one_arity(cx, A, b_cnt, c_cnt))
+            return 0;
+    }
+    return sig_overload_added_arities(cx);
+}
+
+/* (SPRINT-26) the first group node whose signature is known (params
+ * non-NULL), or NULL when the whole group is unknown. */
+static const oc_node *first_known(const oc_node **group, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (group[i]->params)
+            return group[i];
+    return NULL;
+}
+
+/* (SPRINT-26) the single-signature arity-change arm: defaults-aware per
+ * family policy -- added params that all carry defaults are only
+ * informational ("added-param-default"), every other arity change is
+ * breaking (MSG_CHANGED_PARAM_COUNT). */
+static int sig_single_arity_change(sig_ctx *cx, const oc_node *b, const oc_node *c) {
+    int is_breaking = 1;
+    const char *kind = MSG_CHANGED_PARAM_COUNT;
+    if (c->n_params > b->n_params && fam_has_defaults(cx->fam)) {
+        int all_def = 1;
+        for (size_t i = b->n_params; i < c->n_params; i++)
+            if (!c->params[i].has_default) {
+                all_def = 0;
+                break;
+            }
+        if (all_def) {
+            kind = "added-param-default";
+            is_breaking = 0;
+        }
+    }
+    char *d = oc_arena_sprintf(cx->a, "arity %zu -> %zu", b->n_params, c->n_params);
+    if (!d)
+        return 0;
+    return push_classified(cx->breaking, cx->info, is_breaking, kind, cx->path, cx->name, d);
+}
+
+/* (SPRINT-26) the single-signature family diff: first KNOWN node on
+ * each side, then the arity change or the sig_compare finding. */
+static int sig_diff_single(sig_ctx *cx) {
+    const oc_node *b = first_known(cx->bgroup, cx->bn_group);
+    const oc_node *c = first_known(cx->cgroup, cx->cn_group);
+    if (!b || !c)
+        return 1; /* signature unknown on one side: honestly not comparable */
+    if (b->n_params != c->n_params)
+        return sig_single_arity_change(cx, b, c);
+    const char *kind = NULL, *detail = NULL;
+    int is_breaking = 0;
+    if (sig_compare(cx->a, cx->fam, b, c, &kind, &detail, &is_breaking))
+        return push_classified(cx->breaking, cx->info, is_breaking, kind, cx->path, cx->name,
+                               detail);
+    return 1;
+}
+
 /* Emits the signature findings for one (path, name) group. Overload
  * families (Java, C#) compare per arity as a signature SET; every other
  * family pairs the first known baseline node with the first known
  * current node. Returns 0 on allocation failure. */
-static int sig_diff_group(oc_arena *a, cgram fam, const compat_side *base, const compat_side *cur,
-                          const char *path, const char *name, change **breaking, size_t *nb,
-                          size_t *cb, change **info, size_t *ni, size_t *ci) {
-    const oc_node **bgroup = NULL, **cgroup = NULL;
-    size_t bn_group = 0, cn_group = 0;
-    if (!collect_group(base, path, name, &bgroup, &bn_group, a))
+static int sig_diff_group(sig_ctx *cx, const compat_side *base, const compat_side *cur) {
+    if (!collect_group(base, cx->path, cx->name, &cx->bgroup, &cx->bn_group, cx->a))
         return 0;
-    if (!collect_group(cur, path, name, &cgroup, &cn_group, a))
+    if (!collect_group(cur, cx->path, cx->name, &cx->cgroup, &cx->cn_group, cx->a))
         return 0;
-    if (bn_group == 0 || cn_group == 0)
+    if (cx->bn_group == 0 || cx->cn_group == 0)
         return 1; /* removal/addition handled by the v0 kinds */
+    if (fam_overloads(cx->fam))
+        return sig_diff_overloads(cx);
+    return sig_diff_single(cx);
+}
 
-    if (fam_overloads(fam)) {
-        /* distinct baseline arities */
-        for (size_t i = 0; i < bn_group; i++) {
-            const oc_node *b = bgroup[i];
-            if (b->params == NULL)
-                continue;
-            size_t A = b->n_params;
-            int seen = 0;
-            for (size_t j = 0; j < i; j++)
-                if (bgroup[j]->params && bgroup[j]->n_params == A) {
-                    seen = 1;
-                    break;
-                }
-            if (seen)
-                continue; /* arity already processed */
-            size_t b_cnt = 0, c_cnt = 0;
-            for (size_t j = 0; j < bn_group; j++)
-                if (sig_has_arity(bgroup[j], A))
-                    b_cnt++;
-            for (size_t j = 0; j < cn_group; j++)
-                if (sig_has_arity(cgroup[j], A))
-                    c_cnt++;
-            char *d = NULL;
-            if (c_cnt == 0) {
-                d = oc_arena_sprintf(a, "arity %zu signature set removed", A);
-                if (!d)
-                    return 0;
-                if (!push_change(breaking, nb, cb, "changed-param-count", path, name, d))
-                    return 0;
-            } else if (c_cnt < b_cnt) {
-                d = oc_arena_sprintf(a, "arity %zu overloads %zu -> %zu", A, b_cnt, c_cnt);
-                if (!d)
-                    return 0;
-                if (!push_change(info, ni, ci, "removed-overload", path, name, d))
-                    return 0;
-            } else if (c_cnt > b_cnt) {
-                d = oc_arena_sprintf(a, "arity %zu overloads %zu -> %zu", A, b_cnt, c_cnt);
-                if (!d)
-                    return 0;
-                if (!push_change(info, ni, ci, "added-overload", path, name, d))
-                    return 0;
-            } else {
-                /* same arity, same count: pair by canonical text */
-                rendered_sig *bs = (rendered_sig *)oc_arena_alloc(a, b_cnt * sizeof(*bs));
-                rendered_sig *cs = (rendered_sig *)oc_arena_alloc(a, c_cnt * sizeof(*cs));
-                if (!bs || !cs)
-                    return 0;
-                size_t kb = 0, kc = 0;
-                for (size_t j = 0; j < bn_group; j++)
-                    if (sig_has_arity(bgroup[j], A)) {
-                        bs[kb].n = bgroup[j];
-                        bs[kb].text = sig_render(a, bgroup[j]);
-                        if (!bs[kb].text)
-                            return 0;
-                        kb++;
-                    }
-                for (size_t j = 0; j < cn_group; j++)
-                    if (sig_has_arity(cgroup[j], A)) {
-                        cs[kc].n = cgroup[j];
-                        cs[kc].text = sig_render(a, cgroup[j]);
-                        if (!cs[kc].text)
-                            return 0;
-                        kc++;
-                    }
-                qsort(bs, kb, sizeof(*bs), rendered_sig_cmp);
-                qsort(cs, kc, sizeof(*cs), rendered_sig_cmp);
-                for (size_t j = 0; j < kb; j++) {
-                    const char *kind = NULL, *detail = NULL;
-                    int is_breaking = 0;
-                    if (sig_compare(a, fam, bs[j].n, cs[j].n, &kind, &detail, &is_breaking)) {
-                        if (!push_change(is_breaking ? breaking : info, is_breaking ? nb : ni,
-                                         is_breaking ? cb : ci, kind, path, name, detail))
-                            return 0;
-                    }
-                }
-            }
-        }
-        /* brand-new arities on the current side */
-        for (size_t i = 0; i < cn_group; i++) {
-            const oc_node *c = cgroup[i];
-            if (c->params == NULL)
-                continue;
-            size_t A = c->n_params;
-            int in_base = 0, seen = 0;
-            for (size_t j = 0; j < bn_group; j++)
-                if (sig_has_arity(bgroup[j], A)) {
-                    in_base = 1;
-                    break;
-                }
-            for (size_t j = 0; j < i; j++)
-                if (cgroup[j]->params && cgroup[j]->n_params == A) {
-                    seen = 1;
-                    break;
-                }
-            if (in_base || seen)
-                continue;
-            char *d = oc_arena_sprintf(a, "arity %zu added", A);
-            if (!d)
-                return 0;
-            if (!push_change(info, ni, ci, "added-overload", path, name, d))
-                return 0;
-        }
-        return 1;
-    }
-
-    /* single-signature family: first KNOWN node on each side */
-    const oc_node *b = NULL, *c = NULL;
-    for (size_t i = 0; i < bn_group; i++)
-        if (bgroup[i]->params) {
-            b = bgroup[i];
-            break;
-        }
-    for (size_t i = 0; i < cn_group; i++)
-        if (cgroup[i]->params) {
-            c = cgroup[i];
-            break;
-        }
-    if (!b || !c)
-        return 1; /* signature unknown on one side: honestly not comparable */
-    if (b->n_params != c->n_params) {
-        int is_breaking = 1;
-        const char *kind = "changed-param-count";
-        char *d = NULL;
-        if (c->n_params > b->n_params && fam_has_defaults(fam)) {
-            int all_def = 1;
-            for (size_t i = b->n_params; i < c->n_params; i++)
-                if (!c->params[i].has_default) {
-                    all_def = 0;
-                    break;
-                }
-            if (all_def) {
-                kind = "added-param-default";
-                is_breaking = 0;
-            }
-        }
-        d = oc_arena_sprintf(a, "arity %zu -> %zu", b->n_params, c->n_params);
-        if (!d)
+/* (SPRINT-26) Baseline files absent from the current tree: a public
+ * module's removal is breaking, a private one informational. */
+static int diff_removed_modules(const compat_side *base, const compat_side *cur,
+                                change_list *breaking, change_list *info) {
+    for (size_t i = 0; i < base->files.n; i++) {
+        const char *path = rel_path(base, base->files.items[i]);
+        if (file_present(cur, path))
+            continue;
+        if (!push_change(path_has_exports(base, path) ? breaking : info, "removed-module", path,
+                         NULL, NULL))
             return 0;
-        return push_change(is_breaking ? breaking : info, is_breaking ? nb : ni,
-                           is_breaking ? cb : ci, kind, path, name, d);
     }
-    const char *kind = NULL, *detail = NULL;
-    int is_breaking = 0;
-    if (sig_compare(a, fam, b, c, &kind, &detail, &is_breaking))
-        return push_change(is_breaking ? breaking : info, is_breaking ? nb : ni,
-                           is_breaking ? cb : ci, kind, path, name, detail);
     return 1;
 }
 
+/* (SPRINT-26) Baseline exports absent from the current tree (the module
+ * itself still present on the path). */
+static int diff_removed_exports(const compat_side *base, const compat_side *cur,
+                                change_list *breaking) {
+    for (size_t i = 0; i < base->exports.n; i++) {
+        const oc_export_rec *e = &base->exports.items[i];
+        const char *path = rel_path(base, e->path);
+        if (file_present(cur, path) && !export_present(cur, path, e->name)) {
+            if (!push_change(breaking, "removed-export", path, e->name, NULL))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* (SPRINT-26) Function nodes gone from public modules that still
+ * exist. */
+static int diff_removed_functions(const compat_side *base, const compat_side *cur,
+                                  change_list *breaking) {
+    for (size_t i = 0; i < base->graph.n_nodes; i++) {
+        const oc_node *n = &base->graph.nodes[i];
+        if (n->kind != OC_NODE_FUNCTION)
+            continue;
+        const char *path = rel_path(base, n->path);
+        if (!file_present(cur, path))
+            continue; /* module removal is reported once, above */
+        if (!path_has_exports(base, path))
+            continue; /* private module: internal refactor */
+        if (!function_present(cur, path, n->name)) {
+            if (!push_change(breaking, "removed-function", path, n->name, NULL))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* (SPRINT-26) Informational additions (bounded: current side only). */
+static int diff_added_exports(const compat_side *cur, const compat_side *base, change_list *info) {
+    for (size_t i = 0; i < cur->exports.n; i++) {
+        const oc_export_rec *e = &cur->exports.items[i];
+        const char *path = rel_path(cur, e->path);
+        if (!file_present(base, path) || !export_present(base, path, e->name)) {
+            if (!push_change(info, "added-export", path, e->name, NULL))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* (SPRINT-26) Functions added to files present in both trees. */
+static int diff_added_functions(const compat_side *base, const compat_side *cur,
+                                change_list *info) {
+    for (size_t i = 0; i < base->files.n; i++) {
+        const char *bpath = rel_path(base, base->files.items[i]);
+        if (!file_present(cur, bpath))
+            continue;
+        /* functions added to files present in both */
+        for (size_t j = 0; j < cur->graph.n_nodes; j++) {
+            const oc_node *n = &cur->graph.nodes[j];
+            if (n->kind != OC_NODE_FUNCTION || strcmp(rel_path(cur, n->path), bpath) != 0)
+                continue;
+            if (!function_present(base, bpath, n->name)) {
+                if (!push_change(info, "added-function", bpath, n->name, NULL))
+                    return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* (SPRINT-26) Modules added by the current tree. */
+static int diff_added_modules(const compat_side *cur, const compat_side *base, change_list *info) {
+    for (size_t i = 0; i < cur->files.n; i++) {
+        const char *path = rel_path(cur, cur->files.items[i]);
+        if (!file_present(base, path)) {
+            if (!push_change(info, "added-module", path, NULL, NULL))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* (SPRINT-26) 1 when an earlier baseline node already carried the same
+ * (path, name) group: sig_diff_group runs once per group. */
+static int group_seen_before(const compat_side *s, size_t i, const char *path, const char *name) {
+    for (size_t j = 0; j < i; j++) {
+        const oc_node *m = &s->graph.nodes[j];
+        if (m->kind == OC_NODE_FUNCTION && strcmp(rel_path(s, m->path), path) == 0 &&
+            strcmp(m->name, name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* (SPRINT-26) the SPRINT-17 signature diff: the public surface present
+ * on both sides (file present in both, baseline side carries exports),
+ * one sig_diff_group per (path, name) group, the baseline grammar
+ * family driving the policy. */
+static int diff_signatures(oc_arena *a, const compat_side *base, const compat_side *cur,
+                           change_list *breaking, change_list *info) {
+    sig_ctx cx = {a, CG_UNKNOWN, breaking, info, NULL, NULL, 0, 0, NULL, NULL};
+    for (size_t i = 0; i < base->graph.n_nodes; i++) {
+        const oc_node *n = &base->graph.nodes[i];
+        if (n->kind != OC_NODE_FUNCTION)
+            continue;
+        cx.path = rel_path(base, n->path);
+        if (!file_present(cur, cx.path))
+            continue;
+        if (!path_has_exports(base, cx.path))
+            continue;
+        if (!function_present(cur, cx.path, n->name))
+            continue;
+        if (group_seen_before(base, i, cx.path, n->name))
+            continue;
+        cx.fam = grammar_family(gram_of(base, n->path));
+        if (cx.fam == CG_UNKNOWN)
+            continue;
+        cx.name = n->name;
+        if (!sig_diff_group(&cx, base, cur))
+            return 0;
+    }
+    return 1;
+}
+
+/* (SPRINT-26) the whole diff in the original loop order: removals
+ * (modules, exports, functions), informational additions, then the
+ * signature diff. Short-circuits on the first allocation failure. */
+static int compat_diff_all(oc_arena *a, const compat_side *base, const compat_side *cur,
+                           change_list *breaking, change_list *info) {
+    return diff_removed_modules(base, cur, breaking, info) &&
+           diff_removed_exports(base, cur, breaking) &&
+           diff_removed_functions(base, cur, breaking) && diff_added_exports(cur, base, info) &&
+           diff_added_functions(base, cur, info) && diff_added_modules(cur, base, info) &&
+           diff_signatures(a, base, cur, breaking, info);
+}
+
+/* (SPRINT-26) one change object of the compat report: kind, path,
+ * symbol, optional detail. */
+static void write_change_item(FILE *out, const change *c) {
+    fprintf(out, "\n    {\"kind\": \"%s\", \"path\": ", c->kind);
+    write_json_str(out, c->path);
+    fprintf(out, ", \"symbol\": ");
+    write_json_str(out, c->symbol);
+    if (c->detail) {
+        fprintf(out, ", \"detail\": ");
+        write_json_str(out, c->detail);
+    }
+    fputc('}', out);
+}
+
+/* (SPRINT-26) one change array of the compat report (items are
+ * pre-sorted; the comma separators match the original byte-for-byte). */
+static void write_change_list(FILE *out, const change *arr, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        fprintf(out, "%s", i ? "," : "");
+        write_change_item(out, &arr[i]);
+    }
+}
+
+/* (SPRINT-26) the omnicheck.compat_report/v1 body, byte-identical to
+ * the original inline writer. */
+static void compat_write_report(FILE *out, const char *baseline_root, const char *current_root,
+                                const change *breaking, size_t n_breaking, const change *info,
+                                size_t n_info) {
+    fprintf(out, "{\n  \"schema\": \"omnicheck.compat_report/v1\",\n  \"baseline\": ");
+    write_json_str(out, baseline_root);
+    fprintf(out, ",\n  \"current\": ");
+    write_json_str(out, current_root);
+    fprintf(out, ",\n  \"verdict\": \"%s\",\n  \"breaking\": [",
+            n_breaking > 0 ? "BREAKING" : "SAFE");
+    write_change_list(out, breaking, n_breaking);
+    fprintf(out, "\n  ],\n  \"informational\": [");
+    write_change_list(out, info, n_info);
+    fprintf(out, "\n  ],\n  \"counts\": {\"breaking\": %zu, \"informational\": %zu}\n}\n",
+            n_breaking, n_info);
+}
+
+/* Runs the compatibility check: builds both sides' signatures, diffs them into breaking/info
+ * changes and writes the report; every failure path frees through one label. */
 oc_code oc_compat_run(const char *baseline_root, const char *current_root, const char *packs_dir,
                       FILE *out, oc_status *st) {
     oc_arena arena;
@@ -614,10 +891,9 @@ oc_code oc_compat_run(const char *baseline_root, const char *current_root, const
     side_init(&cur);
     /* Declared BEFORE any goto: the early-failure paths reach `done:`
      * and must see these initialized (GCC maybe-uninitialized). */
-    change *breaking = NULL, *info = NULL;
-    size_t cap_breaking = 0, cap_info = 0;
-    size_t n_breaking = 0, n_info = 0;
-    oc_code rc = OC_OK;
+    change_list breaking = {NULL, 0, 0}, info = {NULL, 0, 0};
+    oc_code rc; /* every path to `done:` assigns rc first (the OC038
+                 * dead-store gate proved the OC_OK init unread) */
 
     rc = side_build(&base, baseline_root, packs_dir, &arena, st);
     if (rc != OC_OK)
@@ -633,161 +909,24 @@ oc_code oc_compat_run(const char *baseline_root, const char *current_root, const
     /* Build the change lists (dynamically grown: the SPRINT-17
      * signature findings are not bounded by either side alone). All
      * report paths are baseline-root-relative (see rel_path). */
-
-    /* Baseline files absent from the current tree. */
-    for (size_t i = 0; i < base.files.n; i++) {
-        const char *path = rel_path(&base, base.files.items[i]);
-        if (file_present(&cur, path))
-            continue;
-        int was_public = path_has_exports(&base, path);
-        if (was_public) {
-            if (!push_change(&breaking, &n_breaking, &cap_breaking, "removed-module", path, NULL,
-                             NULL))
-                goto alloc_fail;
-        } else {
-            if (!push_change(&info, &n_info, &cap_info, "removed-module", path, NULL, NULL))
-                goto alloc_fail;
-        }
-    }
-    /* Baseline exports absent from the current tree (same path). */
-    for (size_t i = 0; i < base.exports.n; i++) {
-        const oc_export_rec *e = &base.exports.items[i];
-        const char *path = rel_path(&base, e->path);
-        if (file_present(&cur, path) && !export_present(&cur, path, e->name)) {
-            if (!push_change(&breaking, &n_breaking, &cap_breaking, "removed-export", path, e->name,
-                             NULL))
-                goto alloc_fail;
-        }
-    }
-    /* Function nodes gone from public modules that still exist. */
-    for (size_t i = 0; i < base.graph.n_nodes; i++) {
-        const oc_node *n = &base.graph.nodes[i];
-        if (n->kind != OC_NODE_FUNCTION)
-            continue;
-        const char *path = rel_path(&base, n->path);
-        if (!file_present(&cur, path))
-            continue; /* module removal is reported once, above */
-        if (!path_has_exports(&base, path))
-            continue; /* private module: internal refactor */
-        if (!function_present(&cur, path, n->name)) {
-            if (!push_change(&breaking, &n_breaking, &cap_breaking, "removed-function", path,
-                             n->name, NULL))
-                goto alloc_fail;
-        }
-    }
-    /* Informational additions (bounded: current side only). */
-    for (size_t i = 0; i < cur.exports.n; i++) {
-        const oc_export_rec *e = &cur.exports.items[i];
-        const char *path = rel_path(&cur, e->path);
-        if (!file_present(&base, path) || !export_present(&base, path, e->name)) {
-            if (!push_change(&info, &n_info, &cap_info, "added-export", path, e->name, NULL))
-                goto alloc_fail;
-        }
-    }
-    for (size_t i = 0; i < base.files.n; i++) {
-        const char *bpath = rel_path(&base, base.files.items[i]);
-        if (!file_present(&cur, bpath))
-            continue;
-        /* functions added to files present in both */
-        for (size_t j = 0; j < cur.graph.n_nodes; j++) {
-            const oc_node *n = &cur.graph.nodes[j];
-            if (n->kind != OC_NODE_FUNCTION || strcmp(rel_path(&cur, n->path), bpath) != 0)
-                continue;
-            if (!function_present(&base, bpath, n->name)) {
-                if (!push_change(&info, &n_info, &cap_info, "added-function", bpath, n->name, NULL))
-                    goto alloc_fail;
-            }
-        }
-    }
-    for (size_t i = 0; i < cur.files.n; i++) {
-        const char *path = rel_path(&cur, cur.files.items[i]);
-        if (!file_present(&base, path)) {
-            if (!push_change(&info, &n_info, &cap_info, "added-module", path, NULL, NULL))
-                goto alloc_fail;
-        }
+    if (!compat_diff_all(&arena, &base, &cur, &breaking, &info)) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory building compat diff");
+        rc = OC_ERR_ALLOC;
+        goto done;
     }
 
-    /* SPRINT-17 (B3): signature diff on the public surface present on
-     * both sides (same gate as removed-function: file present in both,
-     * baseline side carries exports). One pass per (path, name) group. */
-    for (size_t i = 0; i < base.graph.n_nodes; i++) {
-        const oc_node *n = &base.graph.nodes[i];
-        if (n->kind != OC_NODE_FUNCTION)
-            continue;
-        const char *path = rel_path(&base, n->path);
-        if (!file_present(&cur, path))
-            continue;
-        if (!path_has_exports(&base, path))
-            continue;
-        if (!function_present(&cur, path, n->name))
-            continue;
-        int earlier = 0;
-        for (size_t j = 0; j < i && !earlier; j++) {
-            const oc_node *m = &base.graph.nodes[j];
-            if (m->kind == OC_NODE_FUNCTION && strcmp(rel_path(&base, m->path), path) == 0 &&
-                strcmp(m->name, n->name) == 0)
-                earlier = 1;
-        }
-        if (earlier)
-            continue;
-        cgram fam = grammar_family(gram_of(&base, n->path));
-        if (fam == CG_UNKNOWN)
-            continue;
-        if (!sig_diff_group(&arena, fam, &base, &cur, path, n->name, &breaking, &n_breaking,
-                            &cap_breaking, &info, &n_info, &cap_info))
-            goto alloc_fail;
-    }
-
-    qsort(breaking, n_breaking, sizeof(change), change_cmp);
-    qsort(info, n_info, sizeof(change), change_cmp);
-    int is_breaking = n_breaking > 0;
-
-    fprintf(out, "{\n  \"schema\": \"omnicheck.compat_report/v1\",\n  \"baseline\": ");
-    write_json_str(out, baseline_root);
-    fprintf(out, ",\n  \"current\": ");
-    write_json_str(out, current_root);
-    fprintf(out, ",\n  \"verdict\": \"%s\",\n  \"breaking\": [", is_breaking ? "BREAKING" : "SAFE");
-    for (size_t i = 0; i < n_breaking; i++) {
-        fprintf(out, "%s\n    {\"kind\": \"%s\", \"path\": ", i ? "," : "", breaking[i].kind);
-        write_json_str(out, breaking[i].path);
-        fprintf(out, ", \"symbol\": ");
-        write_json_str(out, breaking[i].symbol);
-        if (breaking[i].detail) {
-            fprintf(out, ", \"detail\": ");
-            write_json_str(out, breaking[i].detail);
-        }
-        fputc('}', out);
-    }
-    fprintf(out, "\n  ],\n  \"informational\": [");
-    for (size_t i = 0; i < n_info; i++) {
-        fprintf(out, "%s\n    {\"kind\": \"%s\", \"path\": ", i ? "," : "", info[i].kind);
-        write_json_str(out, info[i].path);
-        fprintf(out, ", \"symbol\": ");
-        write_json_str(out, info[i].symbol);
-        if (info[i].detail) {
-            fprintf(out, ", \"detail\": ");
-            write_json_str(out, info[i].detail);
-        }
-        fputc('}', out);
-    }
-    fprintf(out, "\n  ],\n  \"counts\": {\"breaking\": %zu, \"informational\": %zu}\n}\n",
-            n_breaking, n_info);
-
-    rc = is_breaking ? 1 : 0;
+    qsort(breaking.items, breaking.n, sizeof(change), change_cmp);
+    qsort(info.items, info.n, sizeof(change), change_cmp);
+    compat_write_report(out, baseline_root, current_root, breaking.items, breaking.n, info.items,
+                        info.n);
+    rc = breaking.n > 0 ? 1 : 0;
     oc_status_clear(st);
 
 done:
-    free(breaking);
-    free(info);
+    free(breaking.items);
+    free(info.items);
     side_destroy(&base);
     side_destroy(&cur);
     oc_arena_destroy(&arena);
     return rc;
-
-alloc_fail:
-    free(breaking);
-    free(info);
-    oc_status_set(st, OC_ERR_ALLOC, "out of memory building compat diff");
-    rc = OC_ERR_ALLOC;
-    goto done;
 }

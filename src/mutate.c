@@ -81,12 +81,14 @@ static const char *ret_replacement_for(int family) {
 
 /* --------------------------------------------------------- vec ops --- */
 
+/* Initializes an empty mutant vector. */
 void oc_mutants_init(oc_mutant_vec *v) {
     v->items = NULL;
     v->n = 0;
     v->cap = 0;
 }
 
+/* Frees the mutant vector's backing array. */
 void oc_mutants_destroy(oc_mutant_vec *v) {
     free(v->items);
     oc_mutants_init(v);
@@ -117,6 +119,8 @@ static oc_mut_status string_to_status(const char *s) {
     return OC_MUT_PENDING;
 }
 
+/* The stable spelling of a mutant outcome
+ * (killed/survived/timeout/skipped-cache/skipped-coverage/skipped-budget/pending). */
 const char *oc_mut_status_str(oc_mut_status s) {
     switch (s) {
     case OC_MUT_KILLED:
@@ -205,23 +209,22 @@ static int mutant_add(oc_mutant_vec *out, oc_arena *a, const char *path, const c
     return mutant_push(out, m);
 }
 
-oc_code oc_mutate_collect(const char *grammar, const char *path, const char *src, size_t len,
-                          oc_arena *a, oc_mutant_vec *out, oc_status *st) {
-    int family = -1;
+/* (SPRINT-26) the grammar -> operator-set family resolution: 0 = the JS
+ * family, 1 = Python, -1 = unknown (status set, fail loud). */
+static int mutate_family_of(const char *grammar, oc_status *st) {
     if (strcmp(grammar, "python") == 0)
-        family = 1;
-    else if (strcmp(grammar, "javascript") == 0 || strcmp(grammar, "typescript") == 0 ||
-             strcmp(grammar, "tsx") == 0)
-        family = 0;
-    else {
-        oc_status_set(st, OC_ERR_USAGE, "grammar '%s' has no mutation operator set", grammar);
-        return OC_ERR_USAGE;
-    }
-    const TSLanguage *lang = oc_ts_language_for(grammar);
-    if (!lang) {
-        oc_status_set(st, OC_ERR_INTERNAL, "no language for grammar '%s'", grammar);
-        return OC_ERR_INTERNAL;
-    }
+        return 1;
+    if (strcmp(grammar, "javascript") == 0 || strcmp(grammar, "typescript") == 0 ||
+        strcmp(grammar, "tsx") == 0)
+        return 0;
+    oc_status_set(st, OC_ERR_USAGE, "grammar '%s' has no mutation operator set", grammar);
+    return -1;
+}
+
+/* (SPRINT-26) the family's tree-sitter query compilation (the pinned
+ * per-grammar capture set). NULL on failure (status set). */
+static TSQuery *mutate_query_compile(const TSLanguage *lang, const char *grammar, int family,
+                                     oc_status *st) {
     const char *qsrc = family == 0 ? Q_MUT_JS : Q_MUT_PY;
     TSQueryError qerr = TSQueryErrorNone;
     uint32_t qerr_off = 0;
@@ -229,12 +232,252 @@ oc_code oc_mutate_collect(const char *grammar, const char *path, const char *src
     if (!q) {
         oc_status_set(st, OC_ERR_INTERNAL, "mutation query failed for '%s' (err=%d at %u)", grammar,
                       (int)qerr, qerr_off);
+        return NULL;
+    }
+    return q;
+}
+
+/* (SPRINT-26) the "bin" capture arm: the operator-token children of the
+ * binary/comparison node, each swapped per the family's rel/logic
+ * tables (the dedup in mutant_add collapses overlapping captures). */
+static oc_code mut_collect_bin(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                               size_t len, int family, TSNode node) {
+    uint32_t nch = ts_node_child_count(node);
+    for (uint32_t k = 0; k < nch; k++) {
+        TSNode ch = ts_node_child(node, k);
+        if (ts_node_is_named(ch))
+            continue;
+        uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
+        size_t tlen = ce - cs;
+        char buf[8];
+        if (tlen == 0 || tlen >= sizeof(buf))
+            continue;
+        memcpy(buf, src + cs, tlen);
+        buf[tlen] = '\0';
+        const char *repl = NULL;
+        if (!is_rel_or_logic(family, buf, &repl))
+            continue;
+        const char *op_id =
+            strchr(buf, '=') || strchr(buf, '<') || strchr(buf, '>') ? "rel-swap" : "logic-swap";
+        if (!mutant_add(out, a, path, src, len, cs, ce, op_id, repl))
+            return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the "neg" capture arm: delete the negation token ('!' is
+ * 1 byte, 'not' is 3), first match only. */
+static oc_code mut_collect_neg(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                               size_t len, int family, TSNode node) {
+    (void)family;
+    uint32_t nch = ts_node_child_count(node);
+    for (uint32_t k = 0; k < nch; k++) {
+        TSNode ch = ts_node_child(node, k);
+        if (ts_node_is_named(ch))
+            continue;
+        uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
+        size_t tlen = ce - cs;
+        if (tlen != 1 && tlen != 3)
+            continue; /* '!' (1 byte) or 'not' (3 bytes) */
+        if (src[cs] != '!' && memcmp(src + cs, "not", 3) != 0)
+            continue;
+        if (!mutant_add(out, a, path, src, len, cs, ce, "negate-flip", ""))
+            return OC_ERR_ALLOC;
+        break;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the bare-string expression-statement check (module/class/
+ * function docstrings): deleting a statement that can never have an
+ * effect is an equivalent mutant and would pollute the survival report
+ * with noise. Python only: the first NAMED child's type decides. */
+static int mut_stmt_is_bare_string(int family, TSNode node) {
+    if (family != 1)
+        return 0;
+    uint32_t nch = ts_node_child_count(node);
+    for (uint32_t k = 0; k < nch; k++) {
+        TSNode ch = ts_node_child(node, k);
+        if (!ts_node_is_named(ch))
+            continue;
+        return strcmp(ts_node_type(ch), "string") == 0;
+    }
+    return 0;
+}
+
+/* (SPRINT-26) the "stmt" capture arm: delete the whole statement
+ * (docstrings skipped, see mut_stmt_is_bare_string). */
+static oc_code mut_collect_stmt(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                                size_t len, int family, TSNode node) {
+    if (mut_stmt_is_bare_string(family, node))
+        return OC_OK;
+    uint32_t ns = ts_node_start_byte(node), ne = ts_node_end_byte(node);
+    if (!mutant_add(out, a, path, src, len, ns, ne, "stmt-del", ""))
+        return OC_ERR_ALLOC;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the "ret" capture arm: replace the first named child (the
+ * returned expression) with the family's neutral value. */
+static oc_code mut_collect_ret(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                               size_t len, int family, TSNode node) {
+    uint32_t nch = ts_node_child_count(node);
+    for (uint32_t k = 0; k < nch; k++) {
+        TSNode ch = ts_node_child(node, k);
+        if (!ts_node_is_named(ch))
+            continue;
+        uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
+        if (!mutant_add(out, a, path, src, len, cs, ce, "ret-change", ret_replacement_for(family)))
+            return OC_ERR_ALLOC;
+        break;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the first two named children of a node (the arg-swap
+ * operands, in order); 1 when both exist. */
+static int mut_first_two_named(TSNode node, TSNode *first, TSNode *second) {
+    int got = 0;
+    uint32_t nch = ts_node_child_count(node);
+    for (uint32_t k = 0; k < nch && got < 2; k++) {
+        TSNode ch = ts_node_child(node, k);
+        if (!ts_node_is_named(ch))
+            continue;
+        if (got == 0) {
+            *first = ch;
+            got = 1;
+        } else {
+            *second = ch;
+            got = 2;
+        }
+    }
+    return got == 2;
+}
+
+/* (SPRINT-26) the "args" capture arm: swap the first two argument
+ * expressions (ordered spans only -- no pathological nesting). */
+static oc_code mut_collect_args(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                                size_t len, int family, TSNode node) {
+    (void)family;
+    TSNode first = {0}, second = {0};
+    if (!mut_first_two_named(node, &first, &second))
+        return OC_OK;
+    uint32_t s0 = ts_node_start_byte(first), e0 = ts_node_end_byte(first);
+    uint32_t s1 = ts_node_start_byte(second), e1 = ts_node_end_byte(second);
+    if (e0 > s1)
+        return OC_OK;
+    size_t len0 = e0 - s0, len1 = e1 - s1;
+    char *repl = (char *)oc_arena_alloc(a, len1 + 2 + len0 + 1);
+    if (!repl)
+        return OC_ERR_ALLOC;
+    memcpy(repl, src + s1, len1);
+    memcpy(repl + len1, ", ", 2);
+    memcpy(repl + len1 + 2, src + s0, len0);
+    repl[len1 + 2 + len0] = '\0';
+    if (!mutant_add(out, a, path, src, len, s0, e1, "arg-swap", repl))
+        return OC_ERR_ALLOC;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the boolean-literal replacement of one capture: the four
+ * accepted spellings, flipped; NULL skips (never guessed). */
+static const char *mut_bool_replacement(const char *src, uint32_t ns, uint32_t ne) {
+    uint32_t tlen = ne - ns;
+    const char *txt = src + ns;
+    if (tlen == 4 && memcmp(txt, "true", 4) == 0)
+        return "false";
+    if (tlen == 5 && memcmp(txt, "false", 5) == 0)
+        return "true";
+    if (tlen == 4 && memcmp(txt, "True", 4) == 0)
+        return "False";
+    if (tlen == 5 && memcmp(txt, "False", 5) == 0)
+        return "True";
+    return NULL;
+}
+
+/* (SPRINT-26) the "bool" capture arm: flip the boolean literal (see
+ * mut_bool_replacement). */
+static oc_code mut_collect_bool(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                                size_t len, int family, TSNode node) {
+    (void)family;
+    uint32_t ns = ts_node_start_byte(node), ne = ts_node_end_byte(node);
+    const char *repl = mut_bool_replacement(src, ns, ne);
+    if (repl && !mutant_add(out, a, path, src, len, ns, ne, "const-tweak", repl))
+        return OC_ERR_ALLOC;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the "num" capture arm: +1 on integer literals; floats/
+ * hex/exponents are skipped, never guessed. */
+static oc_code mut_collect_num(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                               size_t len, int family, TSNode node) {
+    (void)family;
+    uint32_t ns = ts_node_start_byte(node), ne = ts_node_end_byte(node);
+    uint32_t tlen = ne - ns;
+    char buf[32];
+    if (tlen == 0 || tlen >= sizeof(buf))
+        return OC_OK;
+    memcpy(buf, src + ns, tlen);
+    buf[tlen] = '\0';
+    if (strchr(buf, '.') || strchr(buf, 'x') || strchr(buf, 'X') || strchr(buf, 'e') ||
+        strchr(buf, 'E'))
+        return OC_OK; /* floats/hex/exponents: skipped, never guessed */
+    long long v = strtoll(buf, NULL, 10);
+    char repl[32];
+    snprintf(repl, sizeof(repl), "%lld", v + 1);
+    if (!mutant_add(out, a, path, src, len, ns, ne, "const-tweak", repl))
+        return OC_ERR_ALLOC;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the per-capture arm table: one row per query capture
+ * name, uniform signatures (arms that need no family say so). */
+typedef oc_code (*mut_arm_fn)(oc_mutant_vec *, oc_arena *, const char *, const char *, size_t, int,
+                              TSNode);
+static const struct {
+    const char *name;
+    mut_arm_fn fn;
+} MUT_ARMS[] = {
+    {"bin", mut_collect_bin}, {"neg", mut_collect_neg},   {"stmt", mut_collect_stmt},
+    {"ret", mut_collect_ret}, {"args", mut_collect_args}, {"bool", mut_collect_bool},
+    {"num", mut_collect_num},
+};
+
+/* (SPRINT-26) one query capture: resolve its name and run the matching
+ * operator arm (unknown capture names record nothing). */
+static oc_code mut_capture_apply(oc_mutant_vec *out, oc_arena *a, const char *path, const char *src,
+                                 size_t len, int family, TSQuery *q, const TSQueryMatch *match,
+                                 uint32_t c) {
+    uint32_t idx = match->captures[c].index;
+    uint32_t name_len = 0;
+    const char *name = ts_query_capture_name_for_id(q, idx, &name_len);
+    TSNode node = match->captures[c].node;
+    for (size_t i = 0; i < sizeof(MUT_ARMS) / sizeof(*MUT_ARMS); i++) {
+        if (name_len == strlen(MUT_ARMS[i].name) && strncmp(name, MUT_ARMS[i].name, name_len) == 0)
+            return MUT_ARMS[i].fn(out, a, path, src, len, family, node);
+    }
+    return OC_OK;
+}
+
+/* Collects one file's mutation candidates: compiles the family's query, walks the tree and records
+ * every operator site with its splice span. */
+oc_code oc_mutate_collect(const char *grammar, const char *path, const char *src, size_t len,
+                          oc_arena *a, oc_mutant_vec *out, oc_status *st) {
+    int family = mutate_family_of(grammar, st);
+    if (family < 0)
+        return OC_ERR_USAGE;
+    const TSLanguage *lang = oc_ts_language_for(grammar);
+    if (!lang) {
+        oc_status_set(st, OC_ERR_INTERNAL, "no language for grammar '%s'", grammar);
         return OC_ERR_INTERNAL;
     }
+    TSQuery *q = mutate_query_compile(lang, grammar, family, st);
+    if (!q)
+        return OC_ERR_INTERNAL;
     TSParser *parser = ts_parser_new();
-    oc_code rc = OC_OK;
     TSTree *tree = NULL;
     TSQueryCursor *cur = NULL;
+    oc_code rc = OC_OK;
     if (!ts_parser_set_language(parser, lang)) {
         oc_status_set(st, OC_ERR_INTERNAL, "grammar ABI mismatch for '%s' (mutation)", grammar);
         rc = OC_ERR_INTERNAL;
@@ -251,167 +494,9 @@ oc_code oc_mutate_collect(const char *grammar, const char *path, const char *src
     TSQueryMatch match;
     while (ts_query_cursor_next_match(cur, &match)) {
         for (uint32_t c = 0; c < match.capture_count; c++) {
-            uint32_t idx = match.captures[c].index;
-            uint32_t name_len = 0;
-            const char *name = ts_query_capture_name_for_id(q, idx, &name_len);
-            TSNode node = match.captures[c].node;
-            uint32_t ns = ts_node_start_byte(node), ne = ts_node_end_byte(node);
-            if (name_len == 3 && strncmp(name, "bin", 3) == 0) {
-                uint32_t nch = ts_node_child_count(node);
-                for (uint32_t k = 0; k < nch; k++) {
-                    TSNode ch = ts_node_child(node, k);
-                    if (ts_node_is_named(ch))
-                        continue;
-                    uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
-                    const char *tok = src + cs;
-                    size_t tlen = ce - cs;
-                    char buf[8];
-                    if (tlen == 0 || tlen >= sizeof(buf))
-                        continue;
-                    memcpy(buf, tok, tlen);
-                    buf[tlen] = '\0';
-                    const char *repl = NULL;
-                    if (is_rel_or_logic(family, buf, &repl)) {
-                        if (!mutant_add(out, a, path, src, len, cs, ce,
-                                        strchr(buf, '=') || strchr(buf, '<') || strchr(buf, '>')
-                                            ? "rel-swap"
-                                            : "logic-swap",
-                                        repl)) {
-                            rc = OC_ERR_ALLOC;
-                            goto done;
-                        }
-                    }
-                }
-            } else if (name_len == 3 && strncmp(name, "neg", 3) == 0) {
-                /* delete the negation token ('!' / 'not') */
-                uint32_t nch = ts_node_child_count(node);
-                for (uint32_t k = 0; k < nch; k++) {
-                    TSNode ch = ts_node_child(node, k);
-                    if (ts_node_is_named(ch))
-                        continue;
-                    uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
-                    size_t tlen = ce - cs;
-                    if (tlen != 1 && tlen != 3)
-                        continue; /* '!' (1 byte) or 'not' (3 bytes) */
-                    if (src[cs] != '!' && memcmp(src + cs, "not", 3) != 0)
-                        continue;
-                    if (!mutant_add(out, a, path, src, len, cs, ce, "negate-flip", "")) {
-                        rc = OC_ERR_ALLOC;
-                        goto done;
-                    }
-                    break;
-                }
-            } else if (name_len == 4 && strncmp(name, "stmt", 4) == 0) {
-                /* Skip bare-string expression statements (module/class/
-                 * function docstrings): deleting a statement that can
-                 * never have an effect is an equivalent mutant and would
-                 * pollute the survival report with noise. */
-                int is_bare_string = 0;
-                if (family == 1) {
-                    uint32_t nch = ts_node_child_count(node);
-                    for (uint32_t k = 0; k < nch; k++) {
-                        TSNode ch = ts_node_child(node, k);
-                        if (!ts_node_is_named(ch))
-                            continue;
-                        const char *t = ts_node_type(ch);
-                        is_bare_string = strcmp(t, "string") == 0;
-                        break;
-                    }
-                }
-                if (!is_bare_string &&
-                    !mutant_add(out, a, path, src, len, ns, ne, "stmt-del", "")) {
-                    rc = OC_ERR_ALLOC;
-                    goto done;
-                }
-            } else if (name_len == 3 && strncmp(name, "ret", 3) == 0) {
-                /* replace the first named child (the returned expression) */
-                uint32_t nch = ts_node_child_count(node);
-                for (uint32_t k = 0; k < nch; k++) {
-                    TSNode ch = ts_node_child(node, k);
-                    if (!ts_node_is_named(ch))
-                        continue;
-                    uint32_t cs = ts_node_start_byte(ch), ce = ts_node_end_byte(ch);
-                    if (!mutant_add(out, a, path, src, len, cs, ce, "ret-change",
-                                    ret_replacement_for(family))) {
-                        rc = OC_ERR_ALLOC;
-                        goto done;
-                    }
-                    break;
-                }
-            } else if (name_len == 4 && strncmp(name, "args", 4) == 0) {
-                /* swap the first two argument expressions */
-                TSNode a0 = ts_node_child(node, 0);
-                uint32_t nch = ts_node_child_count(node);
-                TSNode first = {0}, second = {0};
-                int got = 0;
-                for (uint32_t k = 0; k < nch; k++) {
-                    TSNode ch = ts_node_child(node, k);
-                    if (!ts_node_is_named(ch))
-                        continue;
-                    if (got == 0) {
-                        first = ch;
-                        got = 1;
-                    } else {
-                        second = ch;
-                        got = 2;
-                        break;
-                    }
-                }
-                if (got == 2) {
-                    (void)a0;
-                    uint32_t s0 = ts_node_start_byte(first), e0 = ts_node_end_byte(first);
-                    uint32_t s1 = ts_node_start_byte(second), e1 = ts_node_end_byte(second);
-                    if (e0 <= s1) { /* ordered; no pathological nesting */
-                        size_t len0 = e0 - s0, len1 = e1 - s1;
-                        char *repl = (char *)oc_arena_alloc(a, len1 + 2 + len0 + 1);
-                        if (!repl) {
-                            rc = OC_ERR_ALLOC;
-                            goto done;
-                        }
-                        memcpy(repl, src + s1, len1);
-                        memcpy(repl + len1, ", ", 2);
-                        memcpy(repl + len1 + 2, src + s0, len0);
-                        repl[len1 + 2 + len0] = '\0';
-                        if (!mutant_add(out, a, path, src, len, s0, e1, "arg-swap", repl)) {
-                            rc = OC_ERR_ALLOC;
-                            goto done;
-                        }
-                    }
-                }
-            } else if (name_len == 4 && strncmp(name, "bool", 4) == 0) {
-                uint32_t tlen = ne - ns;
-                const char *txt = src + ns;
-                const char *repl = NULL;
-                if (tlen == 4 && memcmp(txt, "true", 4) == 0)
-                    repl = "false";
-                else if (tlen == 5 && memcmp(txt, "false", 5) == 0)
-                    repl = "true";
-                else if (tlen == 4 && memcmp(txt, "True", 4) == 0)
-                    repl = "False";
-                else if (tlen == 5 && memcmp(txt, "False", 5) == 0)
-                    repl = "True";
-                if (repl && !mutant_add(out, a, path, src, len, ns, ne, "const-tweak", repl)) {
-                    rc = OC_ERR_ALLOC;
-                    goto done;
-                }
-            } else if (name_len == 3 && strncmp(name, "num", 3) == 0) {
-                uint32_t tlen = ne - ns;
-                char buf[32];
-                if (tlen == 0 || tlen >= sizeof(buf))
-                    continue;
-                memcpy(buf, src + ns, tlen);
-                buf[tlen] = '\0';
-                if (strchr(buf, '.') || strchr(buf, 'x') || strchr(buf, 'X') || strchr(buf, 'e') ||
-                    strchr(buf, 'E'))
-                    continue; /* floats/hex/exponents: skipped, never guessed */
-                long long v = strtoll(buf, NULL, 10);
-                char repl[32];
-                snprintf(repl, sizeof(repl), "%lld", v + 1);
-                if (!mutant_add(out, a, path, src, len, ns, ne, "const-tweak", repl)) {
-                    rc = OC_ERR_ALLOC;
-                    goto done;
-                }
-            }
+            rc = mut_capture_apply(out, a, path, src, len, family, q, &match, c);
+            if (rc != OC_OK)
+                goto done;
         }
     }
 
@@ -751,40 +836,19 @@ static oc_code cache_load(cache_map *m, const char *path, oc_arena *a, oc_status
     return OC_OK;
 }
 
-/* Fully-escaped JSON string emission (RFC 8259: control chars < 0x20
- * must never appear raw inside a string). The report printer and the
- * cache writer share it. The previous hand-rolled loops escaped only
- * quote, backslash and newline -- source snippets containing TABs
- * (e.g. eslint's indentation) leaked literal 0x09 bytes into the
- * report and every strict JSON parser rejected it (caught by the
- * mutation budget re-measure on the pinned eslint repo, 2026-11-19). */
+/* SPRINT-26: delegates to the canonical oc_strbuf_append_json_string
+ * (str.c). The hand-rolled loop here missed \b and \f, leaking raw
+ * control bytes into reports and strict JSON parsers; the shared
+ * escaper covers the full control range. */
 static void mut_json_string(FILE *out, const char *s) {
-    fputc('"', out);
-    for (const char *p = s; p && *p; p++) {
-        unsigned char c = (unsigned char)*p;
-        switch (c) {
-        case '"':
-        case '\\':
-            fputc('\\', out);
-            fputc(c, out);
-            break;
-        case '\n':
-            fputs("\\n", out);
-            break;
-        case '\t':
-            fputs("\\t", out);
-            break;
-        case '\r':
-            fputs("\\r", out);
-            break;
-        default:
-            if (c < 0x20)
-                fprintf(out, "\\u%04x", c);
-            else
-                fputc(c, out);
-        }
+    oc_strbuf b;
+    oc_strbuf_init(&b);
+    if (!oc_strbuf_append_json_string(&b, s)) {
+        oc_strbuf_destroy(&b);
+        return;
     }
-    fputc('"', out);
+    fputs(b.data, out);
+    oc_strbuf_destroy(&b);
 }
 
 static oc_code cache_save(const cache_map *m, const char *path) {
@@ -891,6 +955,330 @@ static int is_test_path(const char *path) {
     return strstr(base, ".test.") != NULL || strstr(base, "_test.") != NULL;
 }
 
+/* (SPRINT-26) the coverage phase of the runner: load the reports, mark
+ * matches against the graph, flag the guided filter. Returns OC_OK or
+ * the failure (status set). */
+static oc_code mutate_coverage_load(const oc_mutate_options *o, oc_coverage *cov, oc_graph *g,
+                                    oc_arena *a, int *have_cov, oc_status *st) {
+    if (o->n_coverage == 0)
+        return OC_OK;
+    oc_code rc = oc_coverage_load(cov, o->coverage, o->n_coverage, a, st);
+    if (rc != OC_OK)
+        return rc;
+    oc_coverage_mark_matches(cov, g);
+    *have_cov = 1;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the mutation-cache load phase: a missing cache file is a
+ * fresh start (the probe's OC_ERR_IO is swallowed); any other load
+ * failure is loud with the probe's message. Sets have_cache. */
+static oc_code mutate_cache_load_phase(const oc_mutate_options *o, cache_map *cache, oc_arena *a,
+                                       int *have_cache, oc_status *st) {
+    if (!o->cache_path)
+        return OC_OK;
+    oc_status probe;
+    oc_status_clear(&probe);
+    oc_code rc = cache_load(cache, o->cache_path, a, &probe);
+    if (rc == OC_ERR_IO) {
+        rc = OC_OK; /* no cache file yet: fresh start */
+    } else if (rc != OC_OK) {
+        oc_status_set(st, probe.code, "%s", probe.msg);
+        return rc;
+    }
+    *have_cache = 1;
+    return OC_OK;
+}
+
+/* (SPRINT-26) one file of the collection loop: match a pack, skip test
+ * paths (mutation never mutates tests), read, route headers (SPRINT-21:
+ * one routing decision per file everywhere), collect. */
+static oc_code mutate_collect_one(oc_arena *a, oc_pack_set *packs, const oc_path_vec *files,
+                                  size_t i, oc_mutate_report *rep, oc_status *st) {
+    const oc_pack *pack = oc_packs_match_path(packs, files->items[i]);
+    if (!pack || is_test_path(files->items[i]))
+        return OC_OK;
+    char *data = NULL;
+    size_t len = 0;
+    oc_code rc = oc_read_file(files->items[i], &data, &len, st);
+    if (rc != OC_OK)
+        return rc;
+    /* SPRINT-21: the C/C++ header routing -- one routing decision per
+     * file everywhere (the scan's grammar choice is authoritative). */
+    pack = oc_packs_route_source(packs, files->items[i], data, len,
+                                 (const char *const *)files->items, files->n, a, NULL);
+    if (!pack) {
+        free(data);
+        return OC_OK;
+    }
+    rc = oc_mutate_collect(pack->grammar, files->items[i], data, len, a, &rep->mutants, st);
+    free(data);
+    if (rc != OC_OK)
+        return rc;
+    rep->files_mutated++;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the collection phase: load packs, collect mutants per
+ * non-test analyzed file (deterministic order), sort into collection
+ * order = byte offset asc, op id asc, end asc. The packs set is
+ * released before return. Returns OC_OK or the failure (status set). */
+static oc_code mutate_collect_files(const oc_mutate_options *o, oc_arena *a,
+                                    const oc_path_vec *files, oc_mutate_report *rep,
+                                    oc_status *st) {
+    oc_pack_set packs;
+    oc_packs_init(&packs, a);
+    oc_code rc = oc_packs_load_dir(&packs, o->packs_dir, st);
+    if (rc != OC_OK) {
+        oc_packs_destroy(&packs);
+        return rc;
+    }
+    for (size_t i = 0; rc == OC_OK && i < files->n; i++)
+        rc = mutate_collect_one(a, &packs, files, i, rep, st);
+    oc_packs_destroy(&packs);
+    if (rc != OC_OK)
+        return rc;
+    if (rep->mutants.n > 1)
+        qsort(rep->mutants.items, rep->mutants.n, sizeof(oc_mutant), mutant_cmp);
+    rep->total = rep->mutants.n;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the runner's setup phase: build the graph, then recover
+ * any journal a dead run left behind (H-4: BEFORE the pre-flight suite
+ * executes so a poisoned tree can never silently pass), then load
+ * coverage and the cache. Returns OC_OK or the failure (status set). */
+static oc_code mutate_setup_phase(const oc_mutate_options *o, oc_arena *a, oc_graph *g,
+                                  oc_path_vec *files, oc_coverage *cov, cache_map *cache,
+                                  int *have_cov, int *have_cache, oc_status *st) {
+    oc_code rc = build_graph(o, a, g, files, st);
+    if (rc != OC_OK)
+        return rc;
+    for (size_t i = 0; i < files->n; i++)
+        journal_recover(files->items[i]);
+    rc = mutate_coverage_load(o, cov, g, a, have_cov, st);
+    if (rc != OC_OK)
+        return rc;
+    return mutate_cache_load_phase(o, cache, a, have_cache, st);
+}
+
+/* (SPRINT-26) the pre-execution skips of one mutant: over budget -->
+   skipped-budget; outside test-reachable code with coverage loaded -->
+   skipped-coverage. Returns 1 when the mutant was skipped (status
+   already recorded). */
+static int mutant_skip(oc_mutant *m, const oc_mutate_options *o, size_t i, const oc_graph *g,
+                       const oc_coverage *cov, int have_cov, oc_mutate_report *rep) {
+    if (rep->total > o->max_mutants && o->max_mutants > 0 && i >= o->max_mutants) {
+        m->status = OC_MUT_SKIPPED_BUDGET;
+        return 1;
+    }
+    if (have_cov && !line_is_reachable(g, cov, m->file, m->line)) {
+        m->status = OC_MUT_SKIPPED_COV;
+        return 1;
+    }
+    return 0;
+}
+
+/* (SPRINT-26) the cache-hit bookkeeping: a decisive stored verdict
+   counts as a cache hit and lands in its bucket; a non-decisive entry
+   falls through to real execution. Returns 1 when the hit was used. */
+static int mutant_cache_hit(cache_map *cache, int have_cache, oc_mutant *m, oc_mutate_report *rep,
+                            const char *key) {
+    if (!have_cache)
+        return 0;
+    const char *hit = cache_map_get(cache, key);
+    if (!hit)
+        return 0;
+    m->status = string_to_status(hit);
+    if (m->status == OC_MUT_KILLED || m->status == OC_MUT_SURVIVED || m->status == OC_MUT_TIMEOUT) {
+        rep->cache_hits++;
+        if (m->status == OC_MUT_KILLED)
+            rep->killed++;
+        else if (m->status == OC_MUT_SURVIVED)
+            rep->survived++;
+        else
+            rep->timeouts++;
+        return 1;
+    }
+    return 0;
+}
+
+/* (SPRINT-26) read the ORIGINAL bytes from disk (the collection copies
+ * are in the arena; the file may differ -- re-verify by content), then
+ * splice the mutant in. Returns OC_OK with the caller-owned buffers
+ * set, or the failure (status set; *orig NULL-safe to free). */
+static oc_code mutant_splice(const oc_mutant *m, char **orig, size_t *orig_len, char **mutated,
+                             size_t *new_len, oc_status *st) {
+    oc_code rc = oc_read_file(m->file, orig, orig_len, st);
+    if (rc != OC_OK)
+        return rc;
+    if (m->byte_end > *orig_len) {
+        oc_status_set(st, OC_ERR_INTERNAL, "mutant range out of file bounds: %s", m->file);
+        return OC_ERR_INTERNAL;
+    }
+    size_t nlen = *orig_len - (m->byte_end - m->byte_start) + strlen(m->replacement);
+    char *mut = (char *)malloc(nlen);
+    if (!mut) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory splicing mutant");
+        return OC_ERR_ALLOC;
+    }
+    memcpy(mut, *orig, m->byte_start);
+    memcpy(mut + m->byte_start, m->replacement, strlen(m->replacement));
+    memcpy(mut + m->byte_start + strlen(m->replacement), *orig + m->byte_end,
+           *orig_len - m->byte_end);
+    *mutated = mut;
+    *new_len = nlen;
+    return OC_OK;
+}
+
+/* (SPRINT-26) one mutant execution (H-4): journal the pristine bytes
+ * (fsync'd) BEFORE touching the file, splice via temp-file+rename --
+ * an atomic replacement -- run the suite, restore the original bytes
+ * unconditionally, count the verdict, store it in the cache. On a
+ * failed write or restore the journal stays armed: the next run's
+ * startup recovery restores the pristine bytes. */
+static oc_code mutant_execute(const oc_mutate_options *o, oc_mutant *m, long timeout,
+                              const char *key, cache_map *cache, int have_cache,
+                              oc_mutate_report *rep, oc_status *st) {
+    char *orig = NULL, *mutated = NULL;
+    size_t orig_len = 0, new_len = 0;
+    oc_code rc = mutant_splice(m, &orig, &orig_len, &mutated, &new_len, st);
+    if (rc != OC_OK) {
+        free(orig);
+        return rc;
+    }
+    if (journal_arm(m->file, orig, orig_len) != 0) {
+        free(mutated);
+        free(orig);
+        oc_status_set(st, OC_ERR_IO, "cannot journal '%s' before mutation", m->file);
+        return OC_ERR_IO;
+    }
+    if (!write_atomic(m->file, mutated, new_len)) {
+        if (!write_atomic(m->file, orig, orig_len)) {
+            /* journal stays armed: the next run's startup recovery
+             * restores the pristine bytes */
+        } else {
+            journal_disarm();
+        }
+        free(mutated);
+        free(orig);
+        oc_status_set(st, OC_ERR_IO, "cannot write mutated file '%s'", m->file);
+        return OC_ERR_IO;
+    }
+    free(mutated);
+    rep->executed++;
+    oc_mut_status verdict = run_test(o->test_cmd, timeout);
+    /* restore the original bytes unconditionally */
+    if (!write_atomic(m->file, orig, orig_len)) {
+        free(orig);
+        /* journal stays armed: the next run's startup recovery
+         * restores the pristine bytes */
+        oc_status_set(st, OC_ERR_IO, "cannot restore mutated file '%s'", m->file);
+        return OC_ERR_IO;
+    }
+    journal_disarm();
+    free(orig);
+    m->status = verdict;
+    if (verdict == OC_MUT_KILLED)
+        rep->killed++;
+    else if (verdict == OC_MUT_SURVIVED)
+        rep->survived++;
+    else if (verdict == OC_MUT_TIMEOUT)
+        rep->timeouts++;
+    if (have_cache)
+        cache_map_put(cache, key, oc_mut_status_str(verdict));
+    return OC_OK;
+}
+
+/* (SPRINT-26) the execution phase: serially in collection order (single-
+ * core budget), each mutant skipped (budget/coverage), served from the
+ * cache, or executed. Returns OC_OK or the failure (status set). */
+static oc_code mutate_execute_phase(const oc_mutate_options *o, oc_mutate_report *rep, long timeout,
+                                    const oc_graph *g, const oc_coverage *cov, int have_cov,
+                                    cache_map *cache, int have_cache, oc_status *st) {
+    for (size_t i = 0; i < rep->mutants.n; i++) {
+        oc_mutant *m = &rep->mutants.items[i];
+        if (mutant_skip(m, o, i, g, cov, have_cov, rep))
+            continue;
+        char key[96];
+        snprintf(key, sizeof(key), "%016llx|%s|%zu:%zu|%s", (unsigned long long)m->content_hash,
+                 m->op_id, m->byte_start, m->byte_end, m->replacement);
+        if (mutant_cache_hit(cache, have_cache, m, rep, key))
+            continue;
+        oc_code rc = mutant_execute(o, m, timeout, key, cache, have_cache, rep, st);
+        if (rc != OC_OK)
+            return rc;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the pre-flight gate: the suite must PASS on the unmutated
+ * tree. A suite that fails clean would kill every mutant meaninglessly
+ * -- fail loud instead of reporting a fake 100% kill ratio. */
+static oc_code mutate_preflight(const oc_mutate_options *o, long timeout, oc_status *st) {
+    if (run_test(o->test_cmd, timeout) == OC_MUT_SURVIVED)
+        return OC_OK;
+    oc_status_set(st, OC_ERR_USAGE,
+                  "test_cmd does not pass on the unmutated tree "
+                  "(exit nonzero or timeout); mutation results would "
+                  "be meaningless -- fix the suite first");
+    return OC_ERR_USAGE;
+}
+
+/* (SPRINT-26) the mutation report printer (deterministic: mutants in
+ * collection order). Printed BEFORE the arena teardown: the mutant
+ * records point into the arena (ASan caught the use-after-free when
+ * the printer ran after destroy). */
+static void mut_report_print(const oc_mutate_options *o, const oc_mutate_report *rep, long timeout,
+                             FILE *out) {
+    fprintf(out, "{\"schema\": \"omnicheck.mutation_report/v0\", "
+                 "\"test_cmd\": ");
+    mut_json_string(out, o->test_cmd);
+    fprintf(out,
+            ", \"timeout_s\": %ld, \"files_mutated\": %zu, \"mutants_total\": %zu, "
+            "\"executed\": %zu, \"cache_hits\": %zu, \"killed\": %zu, \"survived\": %zu, "
+            "\"timeout\": %zu, \"wall_seconds\": %.2f, \"mutants\": [",
+            timeout, rep->files_mutated, rep->total, rep->executed, rep->cache_hits, rep->killed,
+            rep->survived, rep->timeouts, rep->wall_seconds);
+    for (size_t i = 0; i < rep->mutants.n; i++) {
+        const oc_mutant *m = &rep->mutants.items[i];
+        fprintf(out, "%s\n    {\"file\": ", i ? "," : "");
+        mut_json_string(out, m->file);
+        fprintf(out, ", \"line\": %zu, \"op\": \"%s\", \"original\": ", m->line, m->op_id);
+        mut_json_string(out, m->original);
+        fprintf(out, ", \"replacement\": ");
+        mut_json_string(out, m->replacement);
+        fprintf(out, ", \"status\": \"%s\"}", oc_mut_status_str(m->status));
+    }
+    fprintf(out, "\n  ]\n}\n");
+}
+
+/* (SPRINT-26) the runner's scratch state, initialized in one place (the
+ * arena outlives everything else; the teardown is the reverse). */
+static void mutate_run_state_init(oc_arena *a, oc_graph *g, oc_path_vec *files, oc_coverage *cov,
+                                  cache_map *cache) {
+    oc_arena_init(a);
+    oc_graph_init(g, a);
+    oc_paths_init(files);
+    oc_coverage_init(cov);
+    cache_map_init(cache);
+}
+
+/* (SPRINT-26) the runner teardown (H-4: leave no handler behind; if a
+ * journal is somehow still armed on a normal path, the recovery of the
+ * next run is the backstop). The arena dies last. */
+static void mutate_run_teardown(cache_map *cache, oc_coverage *cov, oc_path_vec *files,
+                                oc_graph *graph, oc_arena *arena) {
+    uninstall_fatal_handlers();
+    cache_map_free(cache);
+    oc_coverage_destroy(cov);
+    oc_paths_destroy(files);
+    oc_graph_destroy(graph);
+    oc_arena_destroy(arena);
+}
+
+/* Runs the mutation loop: collects candidates, splices each mutant in place, runs the caller's test
+ * command under a timeout and restores the file (the crash-safety net armed first). */
 oc_code oc_mutate_run(const oc_mutate_options *o, oc_mutate_report *rep, FILE *out, oc_status *st) {
     if (!o->test_cmd || !o->test_cmd[0]) {
         oc_status_set(st, OC_ERR_USAGE,
@@ -898,9 +1286,7 @@ oc_code oc_mutate_run(const oc_mutate_options *o, oc_mutate_report *rep, FILE *o
         return OC_ERR_USAGE;
     }
     /* H-4 (P-4): arm the crash-safety net BEFORE anything can splice a
-     * mutant. SIGKILL cannot be caught -- the journal plus startup
-     * recovery covers it -- but SIGINT/SIGTERM/SIGHUP/SIGQUIT (Ctrl-C,
-     * CI timeouts, systemd stop) restore the file inside the handler. */
+     * mutant. */
     install_fatal_handlers();
     long timeout = o->timeout_s > 0 ? o->timeout_s : 30;
     memset(rep, 0, sizeof(*rep));
@@ -910,254 +1296,42 @@ oc_code oc_mutate_run(const oc_mutate_options *o, oc_mutate_report *rep, FILE *o
     clock_gettime(CLOCK_MONOTONIC, &t0);
 
     oc_arena arena;
-    oc_arena_init(&arena);
-    oc_code rc = OC_OK;
     oc_graph graph;
-    oc_graph_init(&graph, &arena);
     oc_path_vec files;
-    oc_paths_init(&files);
     oc_coverage cov;
-    oc_coverage_init(&cov);
-    int have_cov = 0;
     cache_map cache;
-    cache_map_init(&cache);
-    int have_cache = 0;
+    int have_cov = 0, have_cache = 0;
+    oc_code rc; /* assigned before every read (the OC038 gate) */
+    mutate_run_state_init(&arena, &graph, &files, &cov, &cache);
 
-    rc = build_graph(o, &arena, &graph, &files, st);
+    rc = mutate_setup_phase(o, &arena, &graph, &files, &cov, &cache, &have_cov, &have_cache, st);
     if (rc != OC_OK)
         goto done;
 
-    /* H-4 (P-4) startup recovery: a previous run may have died (SIGKILL,
-     * OOM kill, power loss) with a mutant spliced into a source file.
-     * Its journal holds the pristine bytes; restore them BEFORE the
-     * pre-flight suite executes so a poisoned tree can never pass. */
-    for (size_t i = 0; i < files.n; i++)
-        journal_recover(files.items[i]);
-
-    if (o->n_coverage > 0) {
-        rc = oc_coverage_load(&cov, o->coverage, o->n_coverage, &arena, st);
-        if (rc != OC_OK)
-            goto done;
-        oc_coverage_mark_matches(&cov, &graph);
-        have_cov = 1;
-    }
-
-    if (o->cache_path) {
-        oc_status probe;
-        oc_status_clear(&probe);
-        rc = cache_load(&cache, o->cache_path, &arena, &probe);
-        if (rc == OC_ERR_IO) {
-            rc = OC_OK; /* no cache file yet: fresh start */
-        } else if (rc != OC_OK) {
-            oc_status_set(st, probe.code, "%s", probe.msg);
-            goto done;
-        }
-        have_cache = 1;
-    }
-
     /* Collect mutants per non-test analyzed file, deterministic order. */
-    oc_pack_set packs;
-    oc_packs_init(&packs, &arena);
-    if ((rc = oc_packs_load_dir(&packs, o->packs_dir, st)) != OC_OK)
+    if ((rc = mutate_collect_files(o, &arena, &files, rep, st)) != OC_OK)
         goto done_collect;
-    for (size_t i = 0; i < files.n; i++) {
-        const oc_pack *pack = oc_packs_match_path(&packs, files.items[i]);
-        if (!pack || is_test_path(files.items[i]))
-            continue;
-        char *data = NULL;
-        size_t len = 0;
-        if ((rc = oc_read_file(files.items[i], &data, &len, st)) != OC_OK)
-            goto done_collect;
-        /* SPRINT-21: the C/C++ header routing -- one routing decision per
-         * file everywhere (the scan's grammar choice is authoritative). */
-        pack = oc_packs_route_source(&packs, files.items[i], data, len,
-                                     (const char *const *)files.items, files.n, &arena, NULL);
-        if (!pack) {
-            free(data);
-            continue;
-        }
-        oc_code crc =
-            oc_mutate_collect(pack->grammar, files.items[i], data, len, &arena, &rep->mutants, st);
-        free(data);
-        if (crc != OC_OK) {
-            rc = crc;
-            goto done_collect;
-        }
-        rep->files_mutated++;
-    }
-    /* Collection order = byte offset asc, op id asc, end asc. */
-    if (rep->mutants.n > 1)
-        qsort(rep->mutants.items, rep->mutants.n, sizeof(oc_mutant), mutant_cmp);
-    rep->total = rep->mutants.n;
 
-    /* Pre-flight: the suite must PASS on the unmutated tree. A suite
-     * that fails clean would kill every mutant meaninglessly -- fail
-     * loud instead of reporting a fake 100% kill ratio. */
-    {
-        oc_mut_status clean = run_test(o->test_cmd, timeout);
-        if (clean != OC_MUT_SURVIVED) {
-            oc_status_set(st, OC_ERR_USAGE,
-                          "test_cmd does not pass on the unmutated tree "
-                          "(exit nonzero or timeout); mutation results would "
-                          "be meaningless -- fix the suite first");
-            rc = OC_ERR_USAGE;
-            goto done_collect;
-        }
-    }
+    if ((rc = mutate_preflight(o, timeout, st)) != OC_OK)
+        goto done_collect;
 
     /* Execute serially in collection order (single-core budget). */
-    for (size_t i = 0; i < rep->mutants.n; i++) {
-        oc_mutant *m = &rep->mutants.items[i];
-        if (rep->total > o->max_mutants && o->max_mutants > 0 && i >= o->max_mutants) {
-            m->status = OC_MUT_SKIPPED_BUDGET;
-            continue;
-        }
-        if (have_cov && !line_is_reachable(&graph, &cov, m->file, m->line)) {
-            m->status = OC_MUT_SKIPPED_COV;
-            continue;
-        }
-        char key[96];
-        snprintf(key, sizeof(key), "%016llx|%s|%zu:%zu|%s", (unsigned long long)m->content_hash,
-                 m->op_id, m->byte_start, m->byte_end, m->replacement);
-        if (have_cache) {
-            const char *hit = cache_map_get(&cache, key);
-            if (hit) {
-                m->status = string_to_status(hit);
-                if (m->status == OC_MUT_KILLED || m->status == OC_MUT_SURVIVED ||
-                    m->status == OC_MUT_TIMEOUT) {
-                    rep->cache_hits++;
-                    if (m->status == OC_MUT_KILLED)
-                        rep->killed++;
-                    else if (m->status == OC_MUT_SURVIVED)
-                        rep->survived++;
-                    else
-                        rep->timeouts++;
-                    continue;
-                }
-            }
-        }
-
-        /* Read the ORIGINAL bytes from disk (the collection copies are
-         * in the arena; the file may differ -- re-verify by content). */
-        char *orig = NULL;
-        size_t orig_len = 0;
-        if ((rc = oc_read_file(m->file, &orig, &orig_len, st)) != OC_OK)
-            goto done_collect;
-        if (m->byte_end > orig_len) {
-            oc_status_set(st, OC_ERR_INTERNAL, "mutant range out of file bounds: %s", m->file);
-            free(orig);
-            rc = OC_ERR_INTERNAL;
-            goto done_collect;
-        }
-        /* splice the mutant in */
-        size_t new_len = orig_len - (m->byte_end - m->byte_start) + strlen(m->replacement);
-        char *mutated = (char *)malloc(new_len);
-        if (!mutated) {
-            free(orig);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory splicing mutant");
-            rc = OC_ERR_ALLOC;
-            goto done_collect;
-        }
-        memcpy(mutated, orig, m->byte_start);
-        memcpy(mutated + m->byte_start, m->replacement, strlen(m->replacement));
-        memcpy(mutated + m->byte_start + strlen(m->replacement), orig + m->byte_end,
-               orig_len - m->byte_end);
-        /* H-4 (P-4): journal the pristine bytes BEFORE touching the file
-         * (fsync'd), then splice via temp-file+rename -- an atomic
-         * replacement. Every death window now has a recovery path:
-         * handled signals restore inside the handler; SIGKILL and power
-         * loss leave the journal for the startup recovery of the next
-         * run. The journal is dropped the moment the pristine bytes are
-         * back on disk. */
-        if (journal_arm(m->file, orig, orig_len) != 0) {
-            free(mutated);
-            free(orig);
-            oc_status_set(st, OC_ERR_IO, "cannot journal '%s' before mutation", m->file);
-            rc = OC_ERR_IO;
-            goto done_collect;
-        }
-        if (!write_atomic(m->file, mutated, new_len)) {
-            if (!write_atomic(m->file, orig, orig_len)) {
-                /* journal stays armed: the next run's startup recovery
-                 * restores the pristine bytes */
-            } else {
-                journal_disarm();
-            }
-            free(mutated);
-            free(orig);
-            oc_status_set(st, OC_ERR_IO, "cannot write mutated file '%s'", m->file);
-            rc = OC_ERR_IO;
-            goto done_collect;
-        }
-        free(mutated);
-        rep->executed++;
-        oc_mut_status verdict = run_test(o->test_cmd, timeout);
-        /* restore the original bytes unconditionally */
-        if (!write_atomic(m->file, orig, orig_len)) {
-            free(orig);
-            /* journal stays armed: the next run's startup recovery
-             * restores the pristine bytes */
-            oc_status_set(st, OC_ERR_IO, "cannot restore mutated file '%s'", m->file);
-            rc = OC_ERR_IO;
-            goto done_collect;
-        }
-        journal_disarm();
-        free(orig);
-        m->status = verdict;
-        if (verdict == OC_MUT_KILLED)
-            rep->killed++;
-        else if (verdict == OC_MUT_SURVIVED)
-            rep->survived++;
-        else if (verdict == OC_MUT_TIMEOUT)
-            rep->timeouts++;
-        if (have_cache)
-            cache_map_put(&cache, key, oc_mut_status_str(verdict));
-    }
+    if ((rc = mutate_execute_phase(o, rep, timeout, &graph, &cov, have_cov, &cache, have_cache,
+                                   st)) != OC_OK)
+        goto done_collect;
 
 done_collect:
-    oc_packs_destroy(&packs);
     if (rc == OC_OK && o->cache_path)
         cache_save(&cache, o->cache_path);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     rep->wall_seconds = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
 
 done:
-    /* H-4 (P-4): leave no handler behind; if a journal is somehow still
-     * armed on a normal path, the recovery of the next run is the
-     * backstop. */
-    uninstall_fatal_handlers();
-    cache_map_free(&cache);
-    oc_coverage_destroy(&cov);
-    oc_paths_destroy(&files);
-    oc_graph_destroy(&graph);
     if (rc == OC_OK) {
-        /* report (deterministic: mutants in collection order). Printed
-         * BEFORE the arena teardown: the mutant records point into the
-         * arena (ASan caught the use-after-free when the printer ran
-         * after destroy). */
-        fprintf(out, "{\"schema\": \"omnicheck.mutation_report/v0\", "
-                     "\"test_cmd\": ");
-        mut_json_string(out, o->test_cmd);
-        fprintf(out,
-                ", \"timeout_s\": %ld, \"files_mutated\": %zu, \"mutants_total\": %zu, "
-                "\"executed\": %zu, \"cache_hits\": %zu, \"killed\": %zu, \"survived\": %zu, "
-                "\"timeout\": %zu, \"wall_seconds\": %.2f, \"mutants\": [",
-                timeout, rep->files_mutated, rep->total, rep->executed, rep->cache_hits,
-                rep->killed, rep->survived, rep->timeouts, rep->wall_seconds);
-        for (size_t i = 0; i < rep->mutants.n; i++) {
-            const oc_mutant *m = &rep->mutants.items[i];
-            fprintf(out, "%s\n    {\"file\": ", i ? "," : "");
-            mut_json_string(out, m->file);
-            fprintf(out, ", \"line\": %zu, \"op\": \"%s\", \"original\": ", m->line, m->op_id);
-            mut_json_string(out, m->original);
-            fprintf(out, ", \"replacement\": ");
-            mut_json_string(out, m->replacement);
-            fprintf(out, ", \"status\": \"%s\"}", oc_mut_status_str(m->status));
-        }
-        fprintf(out, "\n  ]\n}\n");
+        mut_report_print(o, rep, timeout, out);
         oc_status_clear(st);
     }
-    oc_arena_destroy(&arena);
+    mutate_run_teardown(&cache, &cov, &files, &graph, &arena);
     return rc;
 }
 

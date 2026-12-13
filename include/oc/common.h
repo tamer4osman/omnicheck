@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define OC_VERSION_STRING "0.3.0"
+#define OC_VERSION_STRING "0.7.0"
 #define OC_REPORT_SCHEMA  "omnicheck.report/v0"
 #define OC_PACK_SCHEMA    "omnicheck.pack/v0"
 

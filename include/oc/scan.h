@@ -22,6 +22,7 @@
 #define OC_SCAN_H
 
 #include "arena.h"
+#include "baseline.h"
 #include "brain.h"
 #include "coverage.h"
 #include "discover.h"
@@ -30,6 +31,7 @@
 #include "graph.h"
 #include "pack.h"
 #include "pass.h"
+#include "spine.h"
 #include "triage.h"
 
 #ifdef __cplusplus
@@ -51,6 +53,15 @@ typedef struct oc_scan_options {
                                * rationale channels per finding (T1) */
     int want_triage_brain;    /* --triage-brain: consult the brain memory
                                * (advisory; requires want_triage) (T4) */
+    int want_spine_gate;      /* --spine-gate: dismiss-pin suppression
+                               * receipts (SPRINT-28; independent of triage) */
+    const char *spine_file;   /* explicit spine store override; NULL = the
+                               * OC_SPINE_FILE default (.oc-spine.json) */
+    /* SPRINT-29 D: the baseline ratchet (fail-closed). NULL = off; when
+     * given, findings whose fingerprint is in the artifact are annotated
+     * and excluded from the --fail-on computation (only NEW findings
+     * gate). The report emits the baseline block only when set. */
+    const char *baseline_file;
     /* T7: kernel customization resources (borrowed pointers; each must
      * outlive the call). A kernel refusal is LOUD. */
     const char *const *triage_lexicons;
@@ -136,6 +147,12 @@ typedef struct oc_scan_result {
                                            * when brain.requested */
     oc_kernel_files_outcome kernel_files; /* T7 provenance; emitted only
                                            * when requested */
+    oc_spine_outcome spine;               /* SPRINT-28 dismiss receipts; the
+                                           * report emits the spine block only
+                                           * when spine.requested */
+    oc_scan_baseline baseline;            /* SPRINT-29 D the ratchet; the
+                                           * report emits the block only when
+                                           * baseline.requested */
     const char *backend;                  /* parser backend name ("tree-sitter") */
     const oc_pack_set *packs;             /* loaded packs (report + rule context) */
     const oc_dup_index *dup;              /* duplication meta (arena-owned) */

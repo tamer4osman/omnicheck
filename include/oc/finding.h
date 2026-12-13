@@ -59,6 +59,19 @@ typedef struct oc_finding {
     int brain_annotated;
     int brain_rank;
     double brain_bonus;
+    /* SPRINT-28: filled by the spine gate (--spine-gate opt-in). A
+     * matched dismiss pin annotates the finding; the receipt is REPLAYED
+     * under the running kernel and only a verified receipt benefits from
+     * the opt-in exit-code policy. Findings stay in the report always --
+     * suppression is an annotation, never deletion. */
+    int suppressed;                   /* a dismiss pin matched the fingerprint */
+    int suppression_verified;         /* the receipt replayed exact/semantic/foreign */
+    char suppression_pin[24];         /* the store pin id */
+    char suppression_reason[128];     /* the pinned reason (bounded copy) */
+    /* SPRINT-29 D: filled by the baseline ratchet (--baseline opt-in).
+     * Annotation only, never deletion: without the flag this stays 0
+     * and the report bytes are identical. */
+    int in_baseline;
 } oc_finding;
 
 typedef struct oc_finding_vec {

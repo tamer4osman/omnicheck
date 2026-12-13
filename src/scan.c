@@ -15,8 +15,10 @@
 #include "oc/parser.h"
 #include "oc/pass.h"
 #include "oc/sha256.h"
+#include "oc/spine.h"
 #include "oc/supply.h"
 #include "oc/surface.h"
+#include "oc/syn.h"
 #include "oc/triage.h"
 #if defined(OC_EMBED_OMNIDECIDE)
 #include "oc/triage_embed.h"
@@ -50,6 +52,11 @@ typedef struct scan_impl {
      * at cleanup. Also the parsed manifests + vendored OSV snapshot. */
     char **sources;
     size_t *source_lens;
+    /* SPRINT-27 W2: the kept parse trees of the CLEANLY parsed files
+     * (one per discovered file; NULL where the file was skipped or
+     * parsed dirty), freed at cleanup. The syntax-fact channel's
+     * backing store -- see oc/syn.h. */
+    void **trees;
     oc_manifest_vec manifests;
     oc_manifest_skip_vec skips;
     oc_osv_snapshot osv;
@@ -108,52 +115,32 @@ static void count_functions(const oc_graph *g, const oc_coverage *cov, size_t *t
     }
 }
 
-/* CRAP leaderboard (WBS 4.3, M4 criterion 1): every MEASURED function
- * with computed complexity ranked by CRAP desc, ties by (path asc, line
- * asc); top OC_CRAP_LEADERBOARD_TOP rows kept. Entries point into the
- * graph's arena strings -- no copying. Returns 0 on OOM. */
-static int build_leaderboard(oc_scan_result *res, const oc_coverage *cov, oc_arena *a) {
-    const oc_graph *g = &res->graph;
-    size_t n = 0;
-    for (size_t i = 0; i < g->n_nodes; i++) {
-        const oc_node *nd = &g->nodes[i];
-        if (nd->kind != OC_NODE_FUNCTION || nd->complexity == 0)
-            continue;
-        size_t anchors = 0, covered = 0;
-        if (!oc_coverage_lookup(cov, nd->path, nd->def_start_line, nd->def_end_line, &anchors,
-                                &covered))
-            continue;
-        if (anchors == 0)
-            continue;
-        n++;
-    }
-    if (n == 0)
-        return 1;
-    oc_crap_entry *all = (oc_crap_entry *)malloc(n * sizeof(*all));
-    if (!all)
+/* (SPRINT-26) The measured-function test for the CRAP leaderboard: a
+ * function node with nonzero complexity, coverage found, and at least
+ * one coverage anchor. `anchors_out`/`covered_out` (nullable) receive
+ * the coverage numbers for the caller's CRAP arithmetic. Shared by the
+ * count and fill passes (the duplicated filter loops collapsed here). */
+static int leaderboard_is_measured(const oc_node *nd, const oc_coverage *cov, size_t *anchors_out,
+                                   size_t *covered_out) {
+    size_t anchors = 0, covered = 0;
+    if (nd->kind != OC_NODE_FUNCTION || nd->complexity == 0)
         return 0;
-    size_t w = 0;
-    for (size_t i = 0; i < g->n_nodes; i++) {
-        const oc_node *nd = &g->nodes[i];
-        if (nd->kind != OC_NODE_FUNCTION || nd->complexity == 0)
-            continue;
-        size_t anchors = 0, covered = 0;
-        if (!oc_coverage_lookup(cov, nd->path, nd->def_start_line, nd->def_end_line, &anchors,
-                                &covered))
-            continue;
-        if (anchors == 0)
-            continue;
-        size_t pct = covered * 100 / anchors;
-        oc_crap_entry *e = &all[w++];
-        e->path = nd->path;
-        e->line = nd->decl_line;
-        e->symbol = nd->name;
-        e->complexity = nd->complexity;
-        e->cov_pct = pct;
-        e->crap = nd->complexity * nd->complexity * (100 - pct) / 100 + nd->complexity;
-    }
-    /* crap desc, then path asc, then line asc (deterministic ties). */
-    for (size_t i = 1; i < w; i++) {
+    if (!oc_coverage_lookup(cov, nd->path, nd->def_start_line, nd->def_end_line, &anchors,
+                            &covered))
+        return 0;
+    if (anchors == 0)
+        return 0;
+    if (anchors_out)
+        *anchors_out = anchors;
+    if (covered_out)
+        *covered_out = covered;
+    return 1;
+}
+
+/* (SPRINT-26) Insertion sort of the measured-function entries: crap
+ * desc, then path asc, then line asc (deterministic ties). */
+static void leaderboard_sort(oc_crap_entry *all, size_t n) {
+    for (size_t i = 1; i < n; i++) {
         oc_crap_entry tmp = all[i];
         size_t j = i;
         while (j > 0 && (all[j - 1].crap < tmp.crap ||
@@ -165,6 +152,41 @@ static int build_leaderboard(oc_scan_result *res, const oc_coverage *cov, oc_are
         }
         all[j] = tmp;
     }
+}
+
+/* CRAP leaderboard (WBS 4.3, M4 criterion 1): every MEASURED function
+ * with computed complexity ranked by CRAP desc, ties by (path asc, line
+ * asc); top OC_CRAP_LEADERBOARD_TOP rows kept. Entries point into the
+ * graph's arena strings -- no copying. Returns 0 on OOM. */
+static int build_leaderboard(oc_scan_result *res, const oc_coverage *cov, oc_arena *a) {
+    const oc_graph *g = &res->graph;
+    size_t n = 0;
+    for (size_t i = 0; i < g->n_nodes; i++) {
+        if (leaderboard_is_measured(&g->nodes[i], cov, NULL, NULL))
+            n++;
+    }
+    if (n == 0)
+        return 1;
+    oc_crap_entry *all = (oc_crap_entry *)malloc(n * sizeof(*all));
+    if (!all)
+        return 0;
+    size_t w = 0;
+    for (size_t i = 0; i < g->n_nodes; i++) {
+        const oc_node *nd = &g->nodes[i];
+        size_t anchors = 0, covered = 0;
+        if (!leaderboard_is_measured(nd, cov, &anchors, &covered))
+            continue;
+        size_t pct = covered * 100 / anchors;
+        oc_crap_entry *e = &all[w++];
+        e->path = nd->path;
+        e->line = nd->decl_line;
+        e->symbol = nd->name;
+        e->complexity = nd->complexity;
+        e->cov_pct = pct;
+        e->crap = nd->complexity * nd->complexity * (100 - pct) / 100 + nd->complexity;
+    }
+    /* crap desc, then path asc, then line asc (deterministic ties). */
+    leaderboard_sort(all, w);
     size_t keep = w < OC_CRAP_LEADERBOARD_TOP ? w : OC_CRAP_LEADERBOARD_TOP;
     oc_crap_entry *lb = (oc_crap_entry *)oc_arena_alloc(a, keep * sizeof(*lb));
     if (!lb) {
@@ -195,18 +217,10 @@ static size_t files_index(const oc_path_vec *files, const char *path) {
     return (size_t)-1;
 }
 
-oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *st) {
-    /* Initialize EVERYTHING zeroed first, then run the per-field inits
-     * that need real work. Field-by-field init alone missed every field
-     * added after Sprint 4 (osv_snapshot_date, manifests_scanned,
-     * leaderboard...) -- the fuzz harness caught report bytes differing
-     * between two in-process scans because an uninitialized
-     * osv_snapshot_date was read once as garbage and once as NULL
-     * (Sprint 0 BUG-1 lesson, structurally applied this time). */
-    memset(res, 0, sizeof(*res));
-    /* The arena is heap-owned so the result can hold the REAL final
-     * state (a struct copy taken at init would carry a stale block
-     * list and leak every later allocation -- LSan, Sprint 4 dev). */
+/* (SPRINT-26) Heap-allocate + initialize the scan arena and publish it
+ * on the result. Returns OC_ERR_ALLOC (st set) on failure; nothing else
+ * exists yet, so the caller returns directly. */
+static oc_code scan_arena_new(oc_scan_result *res, oc_status *st) {
     oc_arena *arena = (oc_arena *)malloc(sizeof(*arena));
     if (!arena) {
         oc_status_set(st, OC_ERR_ALLOC, "out of memory allocating scan arena");
@@ -215,15 +229,20 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
     oc_arena_init(arena);
     res->arena = arena;
     res->_impl = NULL;
+    return OC_OK;
+}
 
-    scan_impl *impl = (scan_impl *)calloc(1, sizeof(*impl));
-    if (!impl) {
-        oc_arena_destroy(arena);
-        free(arena);
-        res->arena = NULL; /* destroy stays safe */
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory allocating scan state");
-        return OC_ERR_ALLOC;
-    }
+/* (SPRINT-26) Zero-allocate the scan_impl state. NULL on failure; the
+ * caller performs the arena teardown and status set exactly as the
+ * original inline branch did. */
+static scan_impl *scan_impl_new(void) {
+    return (scan_impl *)calloc(1, sizeof(scan_impl));
+}
+
+/* (SPRINT-26) Initialize the impl vecs and every result field the zeroed
+ * memset cannot fully set up (graph/findings init, the triage / brain /
+ * kernel placeholder strings). */
+static void scan_state_reset(oc_scan_result *res, scan_impl *impl, oc_arena *arena) {
     oc_paths_init(&impl->files);
     oc_imports_init(&impl->imports);
     oc_surface_binds_init(&impl->binds);
@@ -259,183 +278,173 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
     res->dup = NULL;
     res->cov = NULL;
     res->_impl = impl;
+}
 
-    parse_err_vec pev;
-    memset(&pev, 0, sizeof(pev));
-
-    oc_code rc = OC_OK;
-
-    /* Initialized before any goto cleanup: parse errors are recorded but
-     * do not abort the run -- the report must say exactly which files are
-     * partial (silent-partial-analysis, plan v1.1). */
-    if (oc_packs_load_dir(&impl->packs, opt->packs_dir, st) != OC_OK) {
-        rc = st->code;
-        goto cleanup;
+/* (SPRINT-26) Fold the header-routing reason into the report counters
+ * (SPRINT-21: the routing is never silent). */
+static void scan_route_reason_count(oc_scan_result *res, oc_route_reason reason) {
+    switch (reason) {
+    case OC_ROUTE_H_SNIFF_CPP:
+        res->h_sniffed_cpp++;
+        break;
+    case OC_ROUTE_H_SNIFF_C:
+        res->h_sniffed_c++;
+        break;
+    case OC_ROUTE_H_DEFAULT_CPP:
+        res->h_default_cpp++;
+        break;
+    case OC_ROUTE_H_DEFAULT_C:
+        res->h_default_c++;
+        break;
+    case OC_ROUTE_EXT:
+        break;
+    default:
+        break; /* the recorded counters are exhaustive; unknown stays a no-op */
     }
+}
+
+/* (SPRINT-26) Per-file body of the parse loop: route the pack, apply
+ * the Go build-constraint filter, store the raw source, parse, and
+ * record (never abort on) parse diagnostics. `data` is helper-owned
+ * until stored into impl->sources; the skip paths free it exactly as
+ * the original inline body did. Returns the pipeline oc_code. */
+/* (SPRINT-26) The parse call for one routed file: fills the parser
+ * input/out, runs the parser, counts the analyzed file, and records
+ * (never aborts on) the per-file parse diagnostics. Extracted verbatim
+ * from scan_file_process; `st` carries the failure when OC_OK is not
+ * returned. */
+static oc_code scan_parse_one(scan_impl *impl, oc_scan_result *res, parse_err_vec *pev, size_t i,
+                              const oc_pack *pack, size_t *analyzed, oc_status *st) {
+    oc_parser_input in;
+    memset(&in, 0, sizeof(in));
+    in.path = impl->files.items[i];
+    in.source = impl->sources[i];
+    in.len = impl->source_lens[i];
+    in.grammar = pack->grammar;
+    oc_parse_out out;
+    memset(&out, 0, sizeof(out));
+    out.imports = &impl->imports;
+    out.binds = &impl->binds;
+    out.exports = &impl->exports;
+    out.hints = &impl->hints;
+    out.keep_tree_out = &impl->trees[i]; /* SPRINT-27: the syn channel */
+    oc_code prc = oc_parser_parse_file(impl->parser, &in, &res->graph, &out, st);
+    if (prc != OC_OK)
+        return st->code;
+    (*analyzed)++;
+    if (out.diag.had_error && !parse_err_push(pev, impl->files.items[i], out.diag.error_nodes,
+                                              out.diag.first_line, out.diag.first_col)) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory recording parse errors");
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+static oc_code scan_file_process(scan_impl *impl, oc_scan_result *res, oc_arena *arena,
+                                 parse_err_vec *pev, size_t i, size_t *analyzed, size_t *skipped,
+                                 oc_status *st) {
+    const oc_pack *pack = oc_packs_match_path(&impl->packs, impl->files.items[i]);
+    if (!pack) {
+        (*skipped)++;
+        return OC_OK;
+    }
+    char *data = NULL;
+    size_t len = 0;
+    if (oc_read_file(impl->files.items[i], &data, &len, st) != OC_OK)
+        return st->code;
+    /* SPRINT-21: the C/C++ header routing. Cheap extension match ran
+     * above; the .h overlap between the c and cpp packs re-routes
+     * through the content sniff + project-root default, counted for the
+     * report's header_routing meta block (never silent). */
+    oc_route_reason reason = OC_ROUTE_EXT;
+    pack = oc_packs_route_source(&impl->packs, impl->files.items[i], data, len,
+                                 (const char *const *)impl->files.items, impl->files.n, arena,
+                                 &reason);
+    if (!pack) {
+        free(data);
+        (*skipped)++;
+        return OC_OK;
+    }
+    impl->routed[i] = pack;
+    scan_route_reason_count(res, reason);
+    /* Go build-constraint filter (SPRINT-14, docs/LANGUAGES.md §Go.8):
+     * a file whose pack-declared constraint evaluates false leaves the
+     * analyzed set. Excluded, counted in the report meta -- never
+     * silent. */
+    if (pack->build_goos &&
+        oc_go_buildtag_excluded(data, len, pack->build_goos, pack->build_goarch,
+                                pack->build_compiler, pack->build_cgo,
+                                (const char *const *)pack->build_tags, pack->n_build_tags)) {
+        free(data);
+        res->build_tag_excluded++;
+        return OC_OK;
+    }
+    impl->sources[i] = data;
+    impl->source_lens[i] = len;
+    return scan_parse_one(impl, res, pev, i, pack, analyzed, st);
+}
+
+/* (SPRINT-26) Pipeline phase 1: packs -> discover -> parse. Fills the
+ * file list, routed-pack table, raw sources, and the graph's parse
+ * products; records (never aborts on) per-file parse diagnostics in
+ * pev. Returns the pipeline oc_code (st set on failure). */
+static oc_code scan_parse_all(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                              oc_arena *arena, parse_err_vec *pev, oc_status *st) {
+    if (oc_packs_load_dir(&impl->packs, opt->packs_dir, st) != OC_OK)
+        return st->code;
     res->packs = &impl->packs;
-
     if (oc_discover_files(opt->paths, opt->n_paths, &impl->packs, arena, &impl->files, &res->dstats,
-                          st) != OC_OK) {
-        rc = st->code;
-        goto cleanup;
-    }
-
+                          st) != OC_OK)
+        return st->code;
     impl->parser = oc_parser_new(arena, st);
-    if (!impl->parser) {
-        rc = st->code;
-        goto cleanup;
-    }
-
+    if (!impl->parser)
+        return st->code;
     size_t analyzed = 0, skipped = 0;
     /* Raw sources stay alive for OC011 (one entry per discovered file;
      * NULL where the file was skipped). Freed after the pass loop. */
     impl->sources = (char **)calloc(impl->files.n ? impl->files.n : 1, sizeof(char *));
     impl->source_lens = (size_t *)calloc(impl->files.n ? impl->files.n : 1, sizeof(size_t));
     impl->routed = (const oc_pack **)calloc(impl->files.n ? impl->files.n : 1, sizeof(oc_pack *));
-    if (!impl->sources || !impl->source_lens || !impl->routed) {
+    impl->trees = (void **)calloc(impl->files.n ? impl->files.n : 1, sizeof(void *));
+    if (!impl->sources || !impl->source_lens || !impl->routed || !impl->trees) {
         oc_status_set(st, OC_ERR_ALLOC, "out of memory tracking file sources");
-        rc = OC_ERR_ALLOC;
-        goto cleanup;
+        return OC_ERR_ALLOC;
     }
     for (size_t i = 0; i < impl->files.n; i++) {
-        const oc_pack *pack = oc_packs_match_path(&impl->packs, impl->files.items[i]);
-        if (!pack) {
-            skipped++;
-            continue;
-        }
-        char *data = NULL;
-        size_t len = 0;
-        if (oc_read_file(impl->files.items[i], &data, &len, st) != OC_OK) {
-            rc = st->code;
-            goto cleanup;
-        }
-        /* SPRINT-21: the C/C++ header routing (the approved
-         * architecture decision). Cheap extension match ran above; the
-         * .h overlap between the c and cpp packs re-routes through the
-         * content sniff + project-root default, and the reason is
-         * counted for the report's header_routing meta block (never
-         * silent). Every other path routes as OC_ROUTE_EXT and keeps
-         * the extension match. */
-        oc_route_reason reason = OC_ROUTE_EXT;
-        pack = oc_packs_route_source(&impl->packs, impl->files.items[i], data, len,
-                                     (const char *const *)impl->files.items, impl->files.n, arena,
-                                     &reason);
-        if (!pack) {
-            free(data);
-            skipped++;
-            continue;
-        }
-        impl->routed[i] = pack;
-        switch (reason) {
-        case OC_ROUTE_H_SNIFF_CPP:
-            res->h_sniffed_cpp++;
-            break;
-        case OC_ROUTE_H_SNIFF_C:
-            res->h_sniffed_c++;
-            break;
-        case OC_ROUTE_H_DEFAULT_CPP:
-            res->h_default_cpp++;
-            break;
-        case OC_ROUTE_H_DEFAULT_C:
-            res->h_default_c++;
-            break;
-        case OC_ROUTE_EXT:
-            break;
-        }
-        /* Go build-constraint filter (SPRINT-14, docs/LANGUAGES.md §Go.8):
-         * the pack DECLARES the analysis target; a file whose constraint
-         * evaluates false leaves the analyzed set (what go build does).
-         * Excluded, counted in the report meta -- never silent. The file
-         * never joins the graph, so edges/surface/passes see exactly the
-         * analyzed set. */
-        if (pack->build_goos &&
-            oc_go_buildtag_excluded(data, len, pack->build_goos, pack->build_goarch,
-                                    pack->build_compiler, pack->build_cgo,
-                                    (const char *const *)pack->build_tags, pack->n_build_tags)) {
-            free(data);
-            res->build_tag_excluded++;
-            continue;
-        }
-        impl->sources[i] = data;
-        impl->source_lens[i] = len;
-        oc_parser_input in;
-        memset(&in, 0, sizeof(in));
-        in.path = impl->files.items[i];
-        in.source = data;
-        in.len = len;
-        in.grammar = pack->grammar;
-        oc_parse_out out;
-        memset(&out, 0, sizeof(out));
-        out.imports = &impl->imports;
-        out.binds = &impl->binds;
-        out.exports = &impl->exports;
-        out.hints = &impl->hints;
-        oc_code prc = oc_parser_parse_file(impl->parser, &in, &res->graph, &out, st);
-        if (prc != OC_OK) {
-            rc = st->code;
-            goto cleanup;
-        }
-        analyzed++;
-        if (out.diag.had_error && !parse_err_push(&pev, impl->files.items[i], out.diag.error_nodes,
-                                                  out.diag.first_line, out.diag.first_col)) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory recording parse errors");
-            rc = OC_ERR_ALLOC;
-            goto cleanup;
-        }
+        oc_code rc = scan_file_process(impl, res, arena, pev, i, &analyzed, &skipped, st);
+        if (rc != OC_OK)
+            return rc;
     }
     res->files_analyzed = analyzed;
     res->files_skipped = skipped;
+    return OC_OK;
+}
 
-    /* Resolve import records into edges now that every file is a node:
-     * an edge therefore always means "target is part of this analysis".
-     * Roots bound the tsconfig alias search (resolver v2) and the Python
-     * absolute-import search (resolver v3, Sprint 4). The hints carry
-     * the declared-fact parse data the Kotlin resolver keys on
-     * (SPRINT-22). */
-    long n_edges = oc_imports_resolve_ex_hints(&res->graph, &impl->imports, arena, opt->paths,
-                                               opt->n_paths, &impl->hints);
-    if (n_edges < 0) {
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory resolving imports");
-        rc = OC_ERR_ALLOC;
-        goto cleanup;
-    }
+/* (SPRINT-26) Coverage composition (CRAP-ms): fail loud on unusable
+ * input. OC_OK when no coverage files were requested. */
+static oc_code scan_coverage_load(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                                  oc_arena *arena, oc_status *st) {
+    if (opt->n_coverage == 0)
+        return OC_OK;
+    if (oc_coverage_load(&impl->cov, opt->coverage, opt->n_coverage, arena, st) != OC_OK)
+        return st->code;
+    impl->have_cov = 1;
+    res->cov = &impl->cov;
+    return OC_OK;
+}
 
-    /* Coverage composition (CRAP-ms): fail loud on unusable input. */
-    if (opt->n_coverage > 0) {
-        if (oc_coverage_load(&impl->cov, opt->coverage, opt->n_coverage, arena, st) != OC_OK) {
-            rc = st->code;
-            goto cleanup;
-        }
-        impl->have_cov = 1;
-        res->cov = &impl->cov;
-    }
-
-    /* Module surface: usage marking + entry classification (OC005/006). */
-    oc_surface *surface =
-        oc_surface_build(arena, &res->graph, &impl->binds, &impl->exports, &impl->hints, opt->paths,
-                         opt->n_paths, &impl->packs, st);
-    if (!surface) {
-        rc = st->code;
-        goto cleanup;
-    }
-
+/* (SPRINT-26) Mark coverage matches on the graph (runs right after the
+ * surface build, the original ordering). */
+static void scan_coverage_mark(scan_impl *impl, const oc_graph *g) {
     if (impl->have_cov)
-        oc_coverage_mark_matches(&impl->cov, &res->graph);
+        oc_coverage_mark_matches(&impl->cov, g);
+}
 
-    /* Duplication index (OC008, WBS 2.4): built once from the analyzed
-     * file set, attached to the pass context like surface/coverage. A
-     * build failure is a hard tool error -- never silence. */
-    oc_dup_index *dup = oc_dup_build(&res->graph, opt->cfg, arena, st);
-    if (!dup) {
-        rc = st->code;
-        goto cleanup;
-    }
-    res->dup = dup;
-
-    count_functions(&res->graph, impl->have_cov ? &impl->cov : NULL, &res->functions_total,
-                    &res->functions_measured);
-
-    /* Run enabled passes per file (union resolution happens via pack ids). */
+/* (SPRINT-26) Pipeline phase: run the enabled passes per analyzed file
+ * node (union resolution happens via pack ids). */
+static oc_code scan_run_passes(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                               oc_arena *arena, const oc_surface *surface, const oc_dup_index *dup,
+                               oc_status *st) {
     for (size_t i = 0; i < res->graph.n_nodes; i++) {
         if (res->graph.nodes[i].kind != OC_NODE_FILE)
             continue;
@@ -464,6 +473,7 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
         if (fi != (size_t)-1) {
             ctx.source = impl->sources[fi];
             ctx.source_len = impl->source_lens[fi];
+            ctx.syn = impl->trees[fi]; /* SPRINT-27: the syn channel */
         }
         for (size_t j = 0; j < pack->n_passes; j++) {
             const oc_pass *pass = oc_pass_lookup(pack->passes[j]);
@@ -475,30 +485,28 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
                 continue;
             }
             oc_code prc = pass->run(&ctx, st);
-            if (prc != OC_OK) {
-                rc = st->code;
-                goto cleanup;
-            }
+            if (prc != OC_OK)
+                return st->code;
         }
     }
+    return OC_OK;
+}
 
-    /* Supply tier (WBS 4.2): vendored OSV snapshot + manifests found in
-     * the analyzed tree. Fail loud on unusable input; OC009/OC010 run
-     * through the same pass registry, gated by their ecosystem pack. */
+/* (SPRINT-26) Supply tier load (WBS 4.2): vendored OSV snapshot +
+ * manifests found in the analyzed tree + the named manifest skips.
+ * Fail loud on unusable input. Returns the pipeline oc_code. */
+static oc_code scan_supply_load(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                                oc_arena *arena, oc_status *st) {
     if (opt->osv_snapshot) {
-        if (oc_osv_load(&impl->osv, opt->osv_snapshot, arena, st) != OC_OK) {
-            rc = st->code;
-            goto cleanup;
-        }
+        if (oc_osv_load(&impl->osv, opt->osv_snapshot, arena, st) != OC_OK)
+            return st->code;
         impl->have_osv = 1;
         res->osv_snapshot_date = impl->osv.snapshot_date;
     }
     if (oc_supply_load_manifests_ex(&impl->manifests, &impl->skips,
                                     (const char *const *)impl->files.items, impl->files.n, arena,
-                                    st) != OC_OK) {
-        rc = st->code;
-        goto cleanup;
-    }
+                                    st) != OC_OK)
+        return st->code;
     res->manifests_scanned = impl->manifests.n;
     /* BUGFIX N-2: expose the recorded manifest skips (named, never
      * silent) to the report meta. Arena-owned parallel arrays. */
@@ -508,8 +516,7 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
         const char **sr = (const char **)oc_arena_alloc(arena, impl->skips.n * sizeof(*sr));
         if (!sf || !sr) {
             oc_status_set(st, OC_ERR_ALLOC, "out of memory recording manifest skips");
-            rc = OC_ERR_ALLOC;
-            goto cleanup;
+            return OC_ERR_ALLOC;
         }
         for (size_t s = 0; s < impl->skips.n; s++) {
             sf[s] = impl->skips.items[s].path;
@@ -518,24 +525,54 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
         res->manifest_skip_files = sf;
         res->manifest_skip_reasons = sr;
     }
+    return OC_OK;
+}
+
+/* (SPRINT-27) the manifest-tier owner pack for an ecosystem: the pack
+ * that supplies the manifest-pass enablement (OC009/OC010/OC012/OC013
+ * are gated by the OWNER pack's enabled_passes). crates -> rust and
+ * packagist -> php join in SPRINT-27 -- the OC009/OC010 behavior is
+ * unchanged (the passes key on the manifest's own ecosystem, and
+ * every owner pack enables them). */
+static const char *manifest_owner_pack(oc_ecosystem eco) {
+    switch (eco) {
+    case OC_ECO_NPM:
+        return "ts-js";
+    case OC_ECO_MAVEN:
+        return "java";
+    case OC_ECO_RUBYGEMS:
+        return "ruby";
+    case OC_ECO_CRATES:
+        return "rust";
+    case OC_ECO_PACKAGIST:
+        return "php";
+    default:
+        return "python";
+    }
+}
+
+/* The manifest-tier filter: OC009/OC010 (the supply tier) and, from
+ * SPRINT-27, OC012/OC013 (the dependency-usage tier). Every other
+ * pass stays out of the manifest tier (per-file passes run in
+ * scan_run_passes). */
+static int pass_is_manifest_tier(const char *id) {
+    return strcmp(id, "OC009") == 0 || strcmp(id, "OC010") == 0 || strcmp(id, "OC012") == 0 ||
+           strcmp(id, "OC013") == 0;
+}
+
+/* (SPRINT-26) Pipeline phase: manifest passes. Manifests run through
+ * the pack that owns their ecosystem; the pack supplies the
+ * manifest-tier enablement. Returns the pipeline oc_code. */
+static oc_code scan_run_manifest_passes(const oc_scan_options *opt, scan_impl *impl,
+                                        oc_scan_result *res, oc_arena *arena, oc_status *st) {
     for (size_t m = 0; m < impl->manifests.n; m++) {
         oc_manifest *man = &impl->manifests.items[m];
-        /* Manifests run through the pack that owns their ecosystem:
-         * npm -> ts-js, Maven -> java, rubygems -> ruby (SPRINT-16),
-         * everything else -> python. The pack supplies the OC009/OC010
-         * enablement. */
-        const char *pack_id = man->eco == OC_ECO_NPM        ? "ts-js"
-                              : man->eco == OC_ECO_MAVEN    ? "java"
-                              : man->eco == OC_ECO_RUBYGEMS ? "ruby"
-                                                            : "python";
-        const oc_pack *mp = oc_packs_find(&impl->packs, pack_id);
+        const oc_pack *mp = oc_packs_find(&impl->packs, manifest_owner_pack(man->eco));
         if (!mp)
             continue;
         for (size_t j = 0; j < mp->n_passes; j++) {
             const oc_pass *pass = oc_pass_lookup(mp->passes[j]);
-            if (!pass)
-                continue;
-            if (strcmp(pass->id, "OC009") != 0 && strcmp(pass->id, "OC010") != 0)
+            if (!pass || !pass_is_manifest_tier(pass->id))
                 continue;
             if (strcmp(pass->id, "OC009") == 0 && !impl->have_osv)
                 continue; /* no snapshot: never guess, meta reports it */
@@ -549,122 +586,264 @@ oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *
             mctx.out = &res->findings;
             mctx.manifest = man;
             mctx.osv = impl->have_osv ? &impl->osv : NULL;
+            /* SPRINT-27: the raw import records (OC012/OC013 input). */
+            mctx.imports = &impl->imports;
             oc_code prc = pass->run(&mctx, st);
-            if (prc != OC_OK) {
-                rc = st->code;
-                goto cleanup;
-            }
+            if (prc != OC_OK)
+                return st->code;
         }
     }
+    return OC_OK;
+}
 
+/* (SPRINT-26) T7: record the requested kernel resources' provenance
+ * (path + content sha256) BEFORE the scan runs; a kernel refusal fails
+ * loud inside triage (exit 2). Read failures are tolerated here (the
+ * sha256 stays empty, as before). */
+static void scan_kernel_files_record(const oc_scan_options *opt, oc_scan_result *res) {
+    if (opt->n_triage_lexicons == 0 && (!opt->triage_model || !opt->triage_model[0]))
+        return;
+    memset(&res->kernel_files, 0, sizeof(res->kernel_files));
+    res->kernel_files.requested = 1;
+    size_t nl =
+        opt->n_triage_lexicons < OC_MAX_KERNEL_FILES ? opt->n_triage_lexicons : OC_MAX_KERNEL_FILES;
+    res->kernel_files.n_lexicons = nl;
+    for (size_t i = 0; i < nl; i++) {
+        snprintf(res->kernel_files.lexicons[i].path, sizeof(res->kernel_files.lexicons[i].path),
+                 "%s", opt->triage_lexicons[i]);
+        char *data = NULL;
+        size_t dlen = 0;
+        oc_status hst;
+        oc_status_clear(&hst);
+        if (oc_read_file(opt->triage_lexicons[i], &data, &dlen, &hst) == OC_OK) {
+            oc_sha256_hex((const unsigned char *)data, dlen, res->kernel_files.lexicons[i].sha256);
+        }
+        free(data);
+    }
+    if (opt->triage_model && opt->triage_model[0]) {
+        res->kernel_files.model_requested = 1;
+        snprintf(res->kernel_files.model.path, sizeof(res->kernel_files.model.path), "%s",
+                 opt->triage_model);
+        char *data = NULL;
+        size_t dlen = 0;
+        oc_status hst;
+        oc_status_clear(&hst);
+        if (oc_read_file(opt->triage_model, &data, &dlen, &hst) == OC_OK) {
+            oc_sha256_hex((const unsigned char *)data, dlen, res->kernel_files.model.sha256);
+        }
+        free(data);
+    }
+#if defined(OC_EMBED_OMNIDECIDE)
+    oc_triage_embed_set_kernel_files(opt->triage_lexicons, nl, opt->triage_model);
+#endif
+}
+
+/* (SPRINT-26) Triage (T1/T2/T4): rank the findings, then attach the
+ * explain channels and consult the brain memory, each advisory step
+ * after ranking so it can only annotate, never re-rank. Returns the
+ * pipeline oc_code. */
+static oc_code scan_triage_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *st) {
+    if (!opt->want_triage)
+        return OC_OK;
+    oc_code trc = opt->want_triage_embedded
+                      ? oc_triage_rank_findings_mode(&res->findings, &res->triage, st,
+                                                     OC_TRIAGE_MODE_EMBEDDED)
+                      : oc_triage_rank_findings(&res->findings, &res->triage, st);
+    if (trc != OC_OK)
+        return st->code;
+    /* T1: attach the 9 rationale channels (fail-open; after ranking
+     * so the explain pass can never touch rank arithmetic). */
+    if (opt->want_triage_explain) {
+        oc_code exc = oc_triage_explain_attach(&res->findings, &res->triage, st);
+        if (exc != OC_OK)
+            return st->code;
+    }
+    /* T4: consult the brain memory (advisory, fail-open; after
+     * ranking so it can only annotate, never re-rank the kernel's
+     * own triage_rank). */
+    if (opt->want_triage_brain) {
+        memset(&res->brain, 0, sizeof(res->brain));
+        snprintf(res->brain.reason, sizeof(res->brain.reason),
+                 "brain not requested (--triage-brain)");
+        res->brain.epoch = -1;
+        oc_code brc = oc_brain_adjust_findings(&res->findings, &res->brain, st);
+        if (brc != OC_OK)
+            return st->code;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) T7: honest applied counters from the embedded responder. */
+static void scan_kernel_files_apply(oc_scan_result *res) {
+    if (!res->kernel_files.requested)
+        return;
+#if defined(OC_EMBED_OMNIDECIDE)
+    res->kernel_files.lexicons_applied = oc_triage_embed_lexicons_applied();
+    res->kernel_files.model_applied = oc_triage_embed_model_applied();
+#endif
+    snprintf(res->kernel_files.reason, sizeof(res->kernel_files.reason), "ok");
+}
+
+/* (SPRINT-26) CRAP leaderboard composition (only when coverage was
+ * composed). Returns the pipeline oc_code. */
+static oc_code scan_leaderboard_build(const scan_impl *impl, oc_scan_result *res, oc_arena *arena,
+                                      oc_status *st) {
     if (impl->have_cov && !build_leaderboard(res, &impl->cov, arena)) {
         oc_status_set(st, OC_ERR_ALLOC, "out of memory building CRAP leaderboard");
-        rc = OC_ERR_ALLOC;
-        goto cleanup;
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) Publish the named parse-error records. */
+static oc_code scan_publish_parse_errors(oc_scan_result *res, const parse_err_vec *pev,
+                                         oc_status *st) {
+    if (pev->n == 0)
+        return OC_OK;
+    res->parse_errors = (oc_scan_parse_error *)malloc(pev->n * sizeof(oc_scan_parse_error));
+    if (!res->parse_errors) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory publishing parse errors");
+        return OC_ERR_ALLOC;
+    }
+    res->n_parse_errors = pev->n;
+    for (size_t i = 0; i < pev->n; i++) {
+        res->parse_errors[i].file = pev->items[i].file;
+        res->parse_errors[i].error_nodes = pev->items[i].error_nodes;
+        res->parse_errors[i].first_line = pev->items[i].first_line;
+        res->parse_errors[i].first_column = pev->items[i].first_col;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) Pipeline phase 2: everything derived from the fully
+ * parsed graph, in the original order -- import-edge resolution, the
+ * coverage load + marking, the module surface (usage marking + entry
+ * classification, OC005/006), the duplication index (OC008, WBS 2.4; a
+ * build failure is a hard tool error -- never silence), the
+ * function-count mirrors, and the pass registry run. Extracted verbatim
+ * from oc_scan_run; the surface and dup products ride on res->_impl's
+ * scan_impl so the cleanup path stays the caller's. */
+static oc_code scan_graph_products(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                                   oc_arena *arena, oc_status *st) {
+    oc_code rc;
+    /* Resolve import records into edges now that every file is a node:
+     * an edge therefore always means "target is part of this analysis".
+     * Roots bound the tsconfig alias search and the Python
+     * absolute-import search; the hints carry the Kotlin declared
+     * facts (SPRINT-22). */
+    long n_edges = oc_imports_resolve_ex_hints(&res->graph, &impl->imports, arena, opt->paths,
+                                               opt->n_paths, &impl->hints);
+    if (n_edges < 0) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory resolving imports");
+        return OC_ERR_ALLOC;
     }
 
-    /* T7: record the requested resources' provenance (path + content
-     * sha256) BEFORE the scan runs, and hand them to the embedded
-     * responder. A kernel refusal fails loud inside triage (exit 2). */
-    if (opt->n_triage_lexicons > 0 || (opt->triage_model && opt->triage_model[0])) {
-        memset(&res->kernel_files, 0, sizeof(res->kernel_files));
-        res->kernel_files.requested = 1;
-        size_t nl = opt->n_triage_lexicons < OC_MAX_KERNEL_FILES ? opt->n_triage_lexicons
-                                                                 : OC_MAX_KERNEL_FILES;
-        res->kernel_files.n_lexicons = nl;
-        for (size_t i = 0; i < nl; i++) {
-            snprintf(res->kernel_files.lexicons[i].path, sizeof(res->kernel_files.lexicons[i].path),
-                     "%s", opt->triage_lexicons[i]);
-            char *data = NULL;
-            size_t dlen = 0;
-            oc_status hst;
-            oc_status_clear(&hst);
-            if (oc_read_file(opt->triage_lexicons[i], &data, &dlen, &hst) == OC_OK) {
-                oc_sha256_hex((const unsigned char *)data, dlen,
-                              res->kernel_files.lexicons[i].sha256);
-            }
-            free(data);
-        }
-        if (opt->triage_model && opt->triage_model[0]) {
-            res->kernel_files.model_requested = 1;
-            snprintf(res->kernel_files.model.path, sizeof(res->kernel_files.model.path), "%s",
-                     opt->triage_model);
-            char *data = NULL;
-            size_t dlen = 0;
-            oc_status hst;
-            oc_status_clear(&hst);
-            if (oc_read_file(opt->triage_model, &data, &dlen, &hst) == OC_OK) {
-                oc_sha256_hex((const unsigned char *)data, dlen, res->kernel_files.model.sha256);
-            }
-            free(data);
-        }
-#if defined(OC_EMBED_OMNIDECIDE)
-        oc_triage_embed_set_kernel_files(opt->triage_lexicons, nl, opt->triage_model);
-#endif
-    }
+    rc = scan_coverage_load(opt, impl, res, arena, st);
+    if (rc != OC_OK)
+        return rc;
 
-    if (opt->want_triage) {
-        oc_code trc = opt->want_triage_embedded
-                          ? oc_triage_rank_findings_mode(&res->findings, &res->triage, st,
-                                                         OC_TRIAGE_MODE_EMBEDDED)
-                          : oc_triage_rank_findings(&res->findings, &res->triage, st);
-        if (trc != OC_OK) {
-            rc = st->code;
-            goto cleanup;
-        }
-        /* T1: attach the 9 rationale channels (fail-open; after ranking
-         * so the explain pass can never touch rank arithmetic). */
-        if (opt->want_triage_explain) {
-            oc_code exc = oc_triage_explain_attach(&res->findings, &res->triage, st);
-            if (exc != OC_OK) {
-                rc = st->code;
-                goto cleanup;
-            }
-        }
-        /* T4: consult the brain memory (advisory, fail-open; after
-         * ranking so it can only annotate, never re-rank the kernel's
-         * own triage_rank). */
-        if (opt->want_triage_brain) {
-            memset(&res->brain, 0, sizeof(res->brain));
-            snprintf(res->brain.reason, sizeof(res->brain.reason),
-                     "brain not requested (--triage-brain)");
-            res->brain.epoch = -1;
-            oc_code brc = oc_brain_adjust_findings(&res->findings, &res->brain, st);
-            if (brc != OC_OK) {
-                rc = st->code;
-                goto cleanup;
-            }
-        }
-    }
+    /* Module surface: usage marking + entry classification (OC005/006). */
+    oc_surface *surface =
+        oc_surface_build(arena, &res->graph, &impl->binds, &impl->exports, &impl->hints, opt->paths,
+                         opt->n_paths, &impl->packs, st);
+    if (!surface)
+        return st->code;
+    scan_coverage_mark(impl, &res->graph);
 
-    /* T7: honest applied counters from the embedded responder. */
-    if (res->kernel_files.requested) {
-#if defined(OC_EMBED_OMNIDECIDE)
-        res->kernel_files.lexicons_applied = oc_triage_embed_lexicons_applied();
-        res->kernel_files.model_applied = oc_triage_embed_model_applied();
-#endif
-        snprintf(res->kernel_files.reason, sizeof(res->kernel_files.reason), "ok");
-    }
+    /* Duplication index (OC008, WBS 2.4): built once from the analyzed
+     * file set, attached to the pass context like surface/coverage. A
+     * build failure is a hard tool error -- never silence. */
+    oc_dup_index *dup = oc_dup_build(&res->graph, opt->cfg, arena, st);
+    if (!dup)
+        return st->code;
+    res->dup = dup;
 
+    /* res->cov mirrors have_cov (set by scan_coverage_load), i.e. the
+     * same pointer the original ternary produced. */
+    count_functions(&res->graph, res->cov, &res->functions_total, &res->functions_measured);
+
+    return scan_run_passes(opt, impl, res, arena, surface, dup, st);
+}
+
+/* (SPRINT-26) Pipeline phase 3, the report-facing tail in the original
+ * order: the supply tier (vendored OSV snapshot + manifests), the
+ * manifest passes (OC009/OC010), the CRAP leaderboard, the kernel-file
+ * mirroring around triage, and the deterministic findings sort.
+ * Extracted verbatim from oc_scan_run; state rides on impl/res so the
+ * cleanup path stays the caller's. */
+static oc_code scan_report_phase(const oc_scan_options *opt, scan_impl *impl, oc_scan_result *res,
+                                 oc_arena *arena, oc_status *st) {
+    oc_code rc = scan_supply_load(opt, impl, res, arena, st);
+    if (rc != OC_OK)
+        return rc;
+    rc = scan_run_manifest_passes(opt, impl, res, arena, st);
+    if (rc != OC_OK)
+        return rc;
+    rc = scan_leaderboard_build(impl, res, arena, st);
+    if (rc != OC_OK)
+        return rc;
+    scan_kernel_files_record(opt, res);
+    rc = scan_triage_run(opt, res, st);
+    if (rc != OC_OK)
+        return rc;
+    /* SPRINT-28: the spine gate (dismiss receipts; independent of
+     * triage -- annotations only, before the deterministic sort). */
+    if (opt->want_spine_gate) {
+        oc_code grc = oc_spine_gate_apply(opt->spine_file, &res->findings, &res->spine, st);
+        if (grc != OC_OK)
+            return st->code;
+    }
+    /* SPRINT-29 D: the baseline ratchet (fail-closed; annotations only,
+     * before the deterministic sort). */
+    if (opt->baseline_file) {
+        oc_code brc = oc_scan_baseline_apply(opt->baseline_file, &res->findings, &res->baseline, st);
+        if (brc != OC_OK)
+            return st->code;
+    }
+    scan_kernel_files_apply(res);
     /* Guardrail: sort AFTER triage so report order stays deterministic. */
     oc_findings_sort(&res->findings);
+    return OC_OK;
+}
 
-    /* Publish the named parse-error records. */
-    if (pev.n > 0) {
-        res->parse_errors = (oc_scan_parse_error *)malloc(pev.n * sizeof(oc_scan_parse_error));
-        if (!res->parse_errors) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory publishing parse errors");
-            rc = OC_ERR_ALLOC;
-            goto cleanup;
-        }
-        res->n_parse_errors = pev.n;
-        for (size_t i = 0; i < pev.n; i++) {
-            res->parse_errors[i].file = pev.items[i].file;
-            res->parse_errors[i].error_nodes = pev.items[i].error_nodes;
-            res->parse_errors[i].first_line = pev.items[i].first_line;
-            res->parse_errors[i].first_column = pev.items[i].first_col;
-        }
+/* The scan pipeline: discover, parse, resolve, surface, coverage, passes, triage -- everything
+ * zeroed first so two in-process scans produce identical bytes. */
+oc_code oc_scan_run(const oc_scan_options *opt, oc_scan_result *res, oc_status *st) {
+    /* Initialize EVERYTHING zeroed first, then run the per-field inits
+     * that need real work. Field-by-field init alone missed every field
+     * added after Sprint 4 -- the fuzz harness caught report bytes
+     * differing between two in-process scans (Sprint 0 BUG-1 lesson). */
+    memset(res, 0, sizeof(*res));
+    parse_err_vec pev;
+    memset(&pev, 0, sizeof(pev));
+    oc_code rc = scan_arena_new(res, st);
+    if (rc != OC_OK)
+        return rc;
+    scan_impl *impl = scan_impl_new();
+    if (!impl) {
+        oc_arena_destroy(res->arena);
+        free(res->arena);
+        res->arena = NULL; /* destroy stays safe */
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory allocating scan state");
+        return OC_ERR_ALLOC;
     }
+    scan_state_reset(res, impl, res->arena);
+
+    rc = scan_parse_all(opt, impl, res, res->arena, &pev, st);
+    if (rc != OC_OK)
+        goto cleanup;
+
+    rc = scan_graph_products(opt, impl, res, res->arena, st);
+    if (rc != OC_OK)
+        goto cleanup;
+
+    rc = scan_report_phase(opt, impl, res, res->arena, st);
+    if (rc != OC_OK)
+        goto cleanup;
+
+    rc = scan_publish_parse_errors(res, &pev, st);
+    if (rc != OC_OK)
+        goto cleanup;
 
 cleanup:
     free(pev.items);
@@ -673,6 +852,8 @@ cleanup:
     return rc;
 }
 
+/* Releases every resource a scan run owns (sources, packs, coverage, imports, surface, the dup
+ * index and the arena). */
 void oc_scan_result_destroy(oc_scan_result *res) {
     if (!res)
         return;
@@ -692,6 +873,15 @@ void oc_scan_result_destroy(oc_scan_result *res) {
                 free(impl->sources[i]);
             free(impl->sources);
             free(impl->source_lens);
+        }
+        if (impl->trees) {
+            /* the kept parse trees (the SPRINT-27 syn channel); the
+             * same files.n-length parallel discipline as sources */
+            for (size_t i = 0; i < impl->files.n; i++) {
+                if (impl->trees[i])
+                    oc_syn_tree_free(impl->trees[i]);
+            }
+            free(impl->trees);
         }
         oc_paths_destroy(&impl->files);
         oc_manifests_destroy(&impl->manifests);

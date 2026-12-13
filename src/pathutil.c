@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Joins dir/name (the trailing slash stripped); 0 when the result exceeds cap. */
 int oc_path_join(char *out, size_t cap, const char *dir, const char *name) {
     size_t dl = strlen(dir);
     if (dl == 0)
@@ -13,12 +14,10 @@ int oc_path_join(char *out, size_t cap, const char *dir, const char *name) {
     return snprintf(out, cap, "%.*s/%s", (int)dl, dir, name) < (int)cap;
 }
 
-size_t oc_path_normalize(char *path) {
-    const char *seg[64];
-    size_t seg_len[64];
+/* Scans `path` for "." / ".." and collects the resolved segments into
+ * seg/seg_len (capped at seg_cap), returning the segment count. (SPRINT-26) */
+static size_t normalize_scan(char *p, const char *seg[], size_t seg_len[], size_t seg_cap) {
     size_t depth = 0;
-    int absolute = (path[0] == '/');
-    char *p = path;
     while (*p) {
         while (*p == '/')
             p++;
@@ -35,12 +34,19 @@ size_t oc_path_normalize(char *path) {
                 depth--; /* pop one resolved segment */
             continue;    /* at root, ".." stays at root (lexical) */
         }
-        if (depth < sizeof(seg) / sizeof(seg[0])) {
+        if (depth < seg_cap) {
             seg[depth] = start;
             seg_len[depth] = len;
             depth++;
         }
     }
+    return depth;
+}
+
+/* Splices the collected segments back into `path`, handling the empty
+ * result ("." relative, "" absolute) and the '/' separator joins. (SPRINT-26) */
+static size_t normalize_emit(char *path, int absolute, const char *seg[], const size_t seg_len[],
+                             size_t depth) {
     size_t off = 0;
     if (absolute)
         path[off++] = '/';
@@ -63,6 +69,16 @@ size_t oc_path_normalize(char *path) {
     return off;
 }
 
+/* Resolves '.' and '..' segments in place; returns the new length. */
+size_t oc_path_normalize(char *path) {
+    const char *seg[64];
+    size_t seg_len[64];
+    int absolute = (path[0] == '/');
+    size_t depth = normalize_scan(path, seg, seg_len, sizeof(seg) / sizeof(seg[0]));
+    return normalize_emit(path, absolute, seg, seg_len, depth);
+}
+
+/* The directory part of a path ('.' when no slash; '/x' keeps '/'). */
 void oc_path_dirname(const char *path, char *out, size_t cap) {
     const char *slash = strrchr(path, '/');
     if (!slash) {
@@ -78,6 +94,7 @@ void oc_path_dirname(const char *path, char *out, size_t cap) {
     out[len] = '\0';
 }
 
+/* The path with `levels` trailing segments removed ('.' when exhausted). */
 void oc_path_up(const char *path, size_t levels, char *out, size_t cap) {
     snprintf(out, cap, "%s", path);
     for (size_t i = 0; i < levels; i++) {

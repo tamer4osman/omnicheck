@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Records an error code and formatted message into the status (a NULL status is legal and ignored).
+ */
 void oc_status_set(oc_status *st, oc_code code, const char *fmt, ...) {
     if (!st)
         return;
@@ -13,6 +15,7 @@ void oc_status_set(oc_status *st, oc_code code, const char *fmt, ...) {
     va_end(ap);
 }
 
+/* Resets the status to OC_OK with an empty message. */
 void oc_status_clear(oc_status *st) {
     if (!st)
         return;
@@ -20,6 +23,7 @@ void oc_status_clear(oc_status *st) {
     st->msg[0] = '\0';
 }
 
+/* The stable short spelling of an oc_code (ok/alloc/io/parse/pack/usage/internal/unknown). */
 const char *oc_code_str(oc_code code) {
     switch (code) {
     case OC_OK:
@@ -38,10 +42,13 @@ const char *oc_code_str(oc_code code) {
         return "internal";
     case OC_ERR_TRIAGE:
         return "triage";
+    default:
+        return "unknown";
     }
-    return "unknown";
 }
 
+/* Reads a whole file into a malloc'd buffer the caller frees; fails loud on open/seek/read errors.
+ */
 oc_code oc_read_file(const char *path, char **out_data, size_t *out_len, oc_status *st) {
     *out_data = NULL;
     *out_len = 0;
@@ -83,6 +90,7 @@ oc_code oc_read_file(const char *path, char **out_data, size_t *out_len, oc_stat
     return OC_OK;
 }
 
+/* Case-insensitive extension test for a path. */
 int oc_path_has_ext(const char *path, const char *ext) {
     size_t pl = strlen(path);
     size_t el = strlen(ext);

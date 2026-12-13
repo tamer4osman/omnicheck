@@ -41,6 +41,19 @@ typedef struct oc_pass_ctx {
      * with --coverage). Passes read them; they never mutate the graph. */
     const struct oc_surface *surface;
     const struct oc_coverage *coverage;
+    /* SPRINT-27 (OC012/OC013): the RAW import records collected across
+     * the analyzed set (specifiers as written, no resolution results).
+     * Attached for manifest-tier passes only; NULL in ordinary per-file
+     * runs. The pass applies the per-ecosystem matching policy itself;
+     * the channel never guesses. */
+    const struct oc_import_vec *imports;
+    /* SPRINT-27 W2 (the syntax-fact channel, oc/syn.h): the kept parse
+     * tree of the CURRENT file -- only cleanly parsed files carry one
+     * (a recovered tree is never shape-analyzed). NULL in manifest-tier
+     * runs, for unclean files, and for callers without the backend.
+     * The shape passes (OC014-017, and the W6 size passes) walk it via
+     * the oc_syn_* API; tree-sitter types stay inside the backend. */
+    const void *syn;
     /* WBS 2.4: precomputed duplication index (OC008). Always built for
      * 'oc check'; NULL when the CLI has nothing to attach. */
     const struct oc_dup_index *dup;
@@ -65,7 +78,14 @@ typedef struct oc_pass {
 
 const oc_pass *oc_pass_lookup(const char *id);
 const oc_pass *const *oc_pass_all(size_t *n);
-#define OC_PASS_COUNT 11
+/* SPRINT-31 W1: the fail-loud config validator. Every entry must name a
+ * registered pass id and one of that pass's budget keys; the message
+ * buffer (or NULL) receives the offending key. Returns 0 when valid. */
+int oc_config_validate(const oc_config *c, char *err, size_t errcap);
+/* SPRINT-27: OC012-OC024 joined the registry (the deterministic
+ * thirteen); SPRINT-30: OC025+ opens the rule-breadth tier; SPRINT-31:
+ * the proven-state tier (OC037+). */
+#define OC_PASS_COUNT 41
 
 #ifdef __cplusplus
 }

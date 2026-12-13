@@ -52,6 +52,14 @@ typedef struct oc_parse_out {
     struct oc_bind_vec *binds;     /* nullable; named import bindings */
     struct oc_export_vec *exports; /* nullable; export candidates */
     struct oc_hint_vec *hints;     /* nullable; per-file parse hints */
+    /* SPRINT-27 (the syntax-fact channel): when non-NULL, the backend
+     * stores the kept parse tree of the file here -- but ONLY when the
+     * parse is CLEAN (no ERROR/MISSING nodes; a recovered tree is
+     * never analyzed for shape, the parse errors are reported instead).
+     * The handle is opaque (a tree-sitter tree; see oc/syn.h for the
+     * walk) and the CALLER owns it: the scan frees every kept tree at
+     * cleanup. */
+    void **keep_tree_out;
 } oc_parse_out;
 
 /* Creates the best backend compiled into this binary. Never NULL; a build
@@ -96,6 +104,25 @@ typedef enum oc_sniff_verdict {
 } oc_sniff_verdict;
 
 oc_sniff_verdict oc_parser_sniff_header(const char *src, size_t len);
+
+/* SPRINT-27 (OC019): the trial-parse seam, a sibling of the sniff.
+ * Parses `src` under the named grammar with a FRESH standalone parser
+ * (the analysis tree is never touched) and answers, from parse facts
+ * only: was the parse CLEAN (zero ERROR/MISSING nodes), and how many
+ * per-grammar statement/declaration kinds does the scratch tree
+ * carry? The per-grammar kind tables are fixed data beside the
+ * grammar descriptors (verified by scripts/verify_syn_tables.py); the
+ * PASS owns the decision (the thresholds and the finding). A build
+ * without the tree-sitter backend answers clean=0 (no input, no
+ * guess). */
+typedef struct oc_trial_verdict {
+    int clean;
+    unsigned stmt_nodes;
+    unsigned decl_nodes;
+} oc_trial_verdict;
+
+oc_code oc_parser_trial_parse(const char *src, size_t len, const char *grammar,
+                              oc_trial_verdict *out, oc_status *st);
 
 #ifdef __cplusplus
 }

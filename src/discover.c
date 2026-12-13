@@ -5,12 +5,15 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 
+/* Initializes an empty path vector. */
 void oc_paths_init(oc_path_vec *v) {
     v->items = NULL;
     v->n = 0;
     v->cap = 0;
 }
 
+/* Appends an arena-owned copy of path (an allocation failure drops the entry; callers observe
+ * through n). */
 void oc_paths_push(oc_path_vec *v, oc_arena *a, const char *path) {
     if (v->n == v->cap) {
         size_t cap = v->cap ? v->cap * 2 : 64;
@@ -27,6 +30,7 @@ static int cmp_str(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
+/* Frees the path vector's backing array. */
 void oc_paths_destroy(oc_path_vec *v) {
     free(v->items);
     v->items = NULL;
@@ -34,6 +38,7 @@ void oc_paths_destroy(oc_path_vec *v) {
     v->cap = 0;
 }
 
+/* Sorts the paths lexicographically and drops duplicates in place. */
 void oc_paths_sort_dedupe(oc_path_vec *v) {
     if (v->n == 0)
         return;
@@ -93,6 +98,8 @@ static void discover_walk(const char *dir, int depth, const oc_pack_set *ps, oc_
     closedir(d);
 }
 
+/* Walks the roots (directories recursively, files directly) collecting every file a pack claims by
+ * extension; dot entries and ignored dirs are skipped and counted in the stats. */
 oc_code oc_discover_files(const char *const *roots, size_t n_roots, const oc_pack_set *ps,
                           oc_arena *a, oc_path_vec *out, oc_discover_stats *stats, oc_status *st) {
     if (stats) {

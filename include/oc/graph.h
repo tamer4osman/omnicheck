@@ -83,6 +83,15 @@ typedef struct oc_comment {
     size_t col;
     const char *text; /* arena-owned, NUL-terminated */
     size_t len;
+    /* SPRINT-27 (OC019): the trial-parse verdict of the STRIPPED
+     * comment body, computed at PARSE time (the oc_parser_trial_parse
+     * seam beside oc_parser_sniff_header; the pass only decides).
+     * trial_clean = 1 when the stripped body parses with ZERO
+     * ERROR/MISSING nodes; trial_stmt/trial_decl count the per-grammar
+     * statement/declaration kinds in the scratch tree. */
+    int trial_clean;
+    unsigned trial_stmt;
+    unsigned trial_decl;
 } oc_comment;
 
 typedef struct oc_doc {
@@ -121,7 +130,6 @@ oc_node_id oc_graph_find_file(const oc_graph *g, const char *path);
 oc_doc *oc_graph_doc(oc_graph *g, oc_node_id file_id);
 int oc_doc_add_comment(oc_doc *doc, oc_arena *a, size_t line, size_t col, const char *text,
                        size_t len);
-
 /* Deterministic, fixed-field-order dump for `oc graph`. cov is optional:
  * when non-NULL, function nodes gain coverage_anchors/coverage_covered/
  * coverage_pct/crap fields. */

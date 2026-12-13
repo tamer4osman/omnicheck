@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 
+/* The stable spelling of a severity (info/warn/error). */
 const char *oc_severity_str(oc_severity s) {
     switch (s) {
     case OC_SEV_INFO:
@@ -10,10 +11,12 @@ const char *oc_severity_str(oc_severity s) {
         return "warn";
     case OC_SEV_ERROR:
         return "error";
+    default:
+        return "info";
     }
-    return "info";
 }
 
+/* Parses a severity spelling; 1 on success. */
 int oc_severity_from_str(const char *s, oc_severity *out) {
     if (strcmp(s, "info") == 0) {
         *out = OC_SEV_INFO;
@@ -30,6 +33,7 @@ int oc_severity_from_str(const char *s, oc_severity *out) {
     return 0;
 }
 
+/* Initializes an empty finding vector. */
 void oc_findings_init(oc_finding_vec *v) {
     v->items = NULL;
     v->n = 0;
@@ -50,6 +54,8 @@ static int findings_reserve(oc_finding_vec *v, size_t need) {
     return 1;
 }
 
+/* Appends one finding from its spec (spec strings are already arena-owned); 0 on allocation
+ * failure. */
 int oc_findings_push(oc_finding_vec *v, oc_arena *a, const oc_finding_spec *spec) {
     (void)a; /* spec strings are already arena-owned; reserved for copies */
     if (!findings_reserve(v, 1))
@@ -89,11 +95,13 @@ static int cmp_finding(const void *pa, const void *pb) {
     return strcmp(a->fingerprint, b->fingerprint);
 }
 
+/* Sorts the findings into the report order (file, line, rule). */
 void oc_findings_sort(oc_finding_vec *v) {
     if (v->n > 1)
         qsort(v->items, v->n, sizeof(oc_finding), cmp_finding);
 }
 
+/* The most severe severity in the vector (info for an empty one). */
 oc_severity oc_findings_max_severity(const oc_finding_vec *v) {
     oc_severity max = OC_SEV_INFO;
     for (size_t i = 0; i < v->n; i++) {
@@ -103,6 +111,7 @@ oc_severity oc_findings_max_severity(const oc_finding_vec *v) {
     return max;
 }
 
+/* Frees the finding vector's backing array. */
 void oc_findings_destroy(oc_finding_vec *v) {
     free(v->items);
     v->items = NULL;

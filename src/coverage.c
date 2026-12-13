@@ -1,4 +1,5 @@
 #include "oc/coverage.h"
+#include "oc/xmlmini.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,6 +7,9 @@
 
 #include "oc/graph.h"
 #include "oc/json.h"
+
+/* SPRINT-30 W4 dogfood: the repeated literals this file's gate named. */
+static const char *const MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY = "out of memory storing coverage entry";
 
 /* H-3 (P-3): the Go coverprofile loader derives a malloc size from the
  * record's end line. An unbounded `el` let 47 bytes of input ask for a
@@ -101,10 +105,34 @@ static oc_cov_file *cov_entry(oc_coverage *cov, const char *path) {
     return e;
 }
 
+/* (SPRINT-26) the shared flush of one report entry: join the entry by
+ * its path key, union the anchor and covered sets (the covered union
+ * runs only when the anchor union succeeded). The scratch sets stay
+ * caller-owned (the caller frees them either way). Returns OC_OK or
+ * OC_ERR_ALLOC (status set with the matching message). */
+static oc_code cov_flush_entry(oc_coverage *cov, const char *fkey, uint32_t *all, size_t all_n,
+                               uint32_t *covl, size_t cov_n, const char *entry_msg,
+                               const char *union_msg, oc_status *st) {
+    oc_cov_file *e = cov_entry(cov, fkey);
+    if (!e) {
+        oc_status_set(st, OC_ERR_ALLOC, "%s", entry_msg);
+        return OC_ERR_ALLOC;
+    }
+    int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, all, all_n) &&
+             set_union(&e->covered, &e->n_covered, &e->cap_covered, covl, cov_n);
+    if (!ok) {
+        oc_status_set(st, OC_ERR_ALLOC, "%s", union_msg);
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+/* Initializes an empty coverage set. */
 void oc_coverage_init(oc_coverage *cov) {
     memset(cov, 0, sizeof(*cov));
 }
 
+/* Frees the per-file coverage arrays and resets the set. */
 void oc_coverage_destroy(oc_coverage *cov) {
     if (!cov)
         return;
@@ -118,6 +146,21 @@ void oc_coverage_destroy(oc_coverage *cov) {
 }
 
 /* ------------------------------------------------------- Istanbul ---- */
+
+/* (SPRINT-26) the set_build tail shared by the Istanbul extractors:
+ * dedupe the collected lines into the exact-size set; the scratch
+ * lines buffer becomes the helper's (freed here either way). Returns 0
+ * only when allocation failed with lines collected. */
+static int istanbul_set_finish(uint32_t *lines, size_t w, uint32_t **out, size_t *out_n) {
+    size_t n = 0;
+    uint32_t *set = set_build(lines, w, &n);
+    free(lines);
+    if (w > 0 && !set)
+        return 0;
+    *out = set;
+    *out_n = n;
+    return 1;
+}
 
 /* All statement anchor lines for one Istanbul entry: statementMap[id].
  * start.line for every statement id. */
@@ -140,14 +183,7 @@ static int istanbul_anchor_lines(const oc_json *entry, uint32_t **out, size_t *o
         if (ln >= 1)
             lines[w++] = (uint32_t)ln;
     }
-    size_t n = 0;
-    uint32_t *set = set_build(lines, w, &n);
-    free(lines);
-    if (w > 0 && !set)
-        return 0;
-    *out = set;
-    *out_n = n;
-    return 1;
+    return istanbul_set_finish(lines, w, out, out_n);
 }
 
 /* Covered-line set for one Istanbul entry: statement lines whose hit
@@ -174,14 +210,7 @@ static int istanbul_covered_lines(const oc_json *entry, uint32_t **out, size_t *
         if (ln >= 1)
             lines[w++] = (uint32_t)ln;
     }
-    size_t n = 0;
-    uint32_t *set = set_build(lines, w, &n);
-    free(lines);
-    if (w > 0 && !set)
-        return 0;
-    *out = set;
-    *out_n = n;
-    return 1;
+    return istanbul_set_finish(lines, w, out, out_n);
 }
 
 static oc_code load_istanbul(oc_coverage *cov, const oc_json *root, oc_status *st) {
@@ -198,27 +227,84 @@ static oc_code load_istanbul(oc_coverage *cov, const oc_json *root, oc_status *s
             return OC_ERR_ALLOC;
         }
         const char *path = oc_json_as_str(oc_json_get(entry, "path"), root->keys[i]);
-        oc_cov_file *e = cov_entry(cov, path);
-        if (!e) {
-            free(al);
-            free(cl);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-            return OC_ERR_ALLOC;
-        }
-        int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, al, na) &&
-                 set_union(&e->covered, &e->n_covered, &e->cap_covered, cl, nc);
+        oc_code rc =
+            cov_flush_entry(cov, path, al, na, cl, nc, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY,
+                            "out of memory unioning coverage lines", st);
         free(al);
         free(cl);
-        if (!ok) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning coverage lines");
-            return OC_ERR_ALLOC;
-        }
+        if (rc != OC_OK)
+            return rc;
         cov->files_loaded++;
     }
     return OC_OK;
 }
 
 /* ------------------------------------------------------ coverage.py --- */
+
+/* (SPRINT-26) the executed+missing scratch lines of one coverage.py
+ * file entry: entries >= 1 collected, the executed ones into both
+ * buffers. Returns 0 on OOM (status set; both buffers freed). */
+static int pycov_collect(const oc_json *exec, const oc_json *missing, size_t n_exec, size_t n_miss,
+                         oc_status *st, uint32_t **lines_out, size_t *nw, uint32_t **exec_out,
+                         size_t *nwe) {
+    uint32_t *lines = (uint32_t *)malloc((n_exec + n_miss) * sizeof(uint32_t));
+    uint32_t *exec_lines = (uint32_t *)malloc((n_exec ? n_exec : 1) * sizeof(uint32_t));
+    if (!lines || !exec_lines) {
+        free(lines);
+        free(exec_lines);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing coverage.py lines");
+        return 0;
+    }
+    size_t w = 0, we = 0;
+    for (size_t j = 0; j < n_exec; j++) {
+        double v = oc_json_as_num(exec->items[j], 0.0);
+        if (v >= 1) {
+            lines[w++] = (uint32_t)v;
+            exec_lines[we++] = (uint32_t)v;
+        }
+    }
+    for (size_t j = 0; j < n_miss; j++) {
+        double v = oc_json_as_num(missing->items[j], 0.0);
+        if (v >= 1)
+            lines[w++] = (uint32_t)v;
+    }
+    *lines_out = lines;
+    *nw = w;
+    *exec_out = exec_lines;
+    *nwe = we;
+    return 1;
+}
+
+/* (SPRINT-26) one coverage.py file entry flush: the executed+missing
+ * union anchors, the executed set covers. Returns OC_OK or
+ * OC_ERR_ALLOC (status set). */
+static oc_code pycov_apply(oc_coverage *cov, const oc_json *exec, const oc_json *missing,
+                           size_t n_exec, size_t n_miss, const char *fkey, oc_status *st) {
+    uint32_t *lines = NULL, *exec_lines = NULL;
+    size_t w = 0, we = 0;
+    if (!pycov_collect(exec, missing, n_exec, n_miss, st, &lines, &w, &exec_lines, &we))
+        return OC_ERR_ALLOC;
+    size_t all_n = 0, cov_n = 0;
+    uint32_t *all = set_build(lines, w, &all_n);
+    uint32_t *covl = set_build(exec_lines, we, &cov_n);
+    free(lines);
+    free(exec_lines);
+    if ((w > 0 && !all) || (we > 0 && !covl)) {
+        free(all);
+        free(covl);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing coverage.py anchors");
+        return OC_ERR_ALLOC;
+    }
+    oc_code rc =
+        cov_flush_entry(cov, fkey, all, all_n, covl, cov_n, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY,
+                        "out of memory unioning coverage.py lines", st);
+    free(all);
+    free(covl);
+    if (rc != OC_OK)
+        return rc;
+    cov->files_loaded++;
+    return OC_OK;
+}
 
 static oc_code load_pycov(oc_coverage *cov, const oc_json *root, oc_status *st) {
     const oc_json *files = oc_json_get(root, "files");
@@ -238,54 +324,9 @@ static oc_code load_pycov(oc_coverage *cov, const oc_json *root, oc_status *st) 
             cov->files_loaded++; /* file with no executable lines */
             continue;
         }
-        uint32_t *lines = (uint32_t *)malloc((n_exec + n_miss) * sizeof(uint32_t));
-        uint32_t *exec_lines = (uint32_t *)malloc((n_exec ? n_exec : 1) * sizeof(uint32_t));
-        if (!lines || !exec_lines) {
-            free(lines);
-            free(exec_lines);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing coverage.py lines");
-            return OC_ERR_ALLOC;
-        }
-        size_t w = 0, we = 0;
-        for (size_t j = 0; j < n_exec; j++) {
-            double v = oc_json_as_num(exec->items[j], 0.0);
-            if (v >= 1) {
-                lines[w++] = (uint32_t)v;
-                exec_lines[we++] = (uint32_t)v;
-            }
-        }
-        for (size_t j = 0; j < n_miss; j++) {
-            double v = oc_json_as_num(missing->items[j], 0.0);
-            if (v >= 1)
-                lines[w++] = (uint32_t)v;
-        }
-        size_t all_n = 0, cov_n = 0;
-        uint32_t *all = set_build(lines, w, &all_n);
-        uint32_t *covl = set_build(exec_lines, we, &cov_n);
-        free(lines);
-        free(exec_lines);
-        if ((w > 0 && !all) || (we > 0 && !covl)) {
-            free(all);
-            free(covl);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing coverage.py anchors");
-            return OC_ERR_ALLOC;
-        }
-        oc_cov_file *e = cov_entry(cov, files->keys[i]);
-        if (!e) {
-            free(all);
-            free(covl);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-            return OC_ERR_ALLOC;
-        }
-        int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, all, all_n) &&
-                 set_union(&e->covered, &e->n_covered, &e->cap_covered, covl, cov_n);
-        free(all);
-        free(covl);
-        if (!ok) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning coverage.py lines");
-            return OC_ERR_ALLOC;
-        }
-        cov->files_loaded++;
+        oc_code rc = pycov_apply(cov, exec, missing, n_exec, n_miss, files->keys[i], st);
+        if (rc != OC_OK)
+            return rc;
     }
     return OC_OK;
 }
@@ -326,6 +367,189 @@ static char *v8_url_to_path(oc_arena *a, const char *url) {
     return out;
 }
 
+/* (SPRINT-26) one flattened V8 function range (byte offsets + hit
+ * count). */
+typedef struct {
+    size_t start, end;
+    long count;
+} v8range;
+
+/* (SPRINT-26) the line-start table of the source file read for
+ * offset-to-line mapping (1-based line numbers, 0-based byte offsets).
+ * Returns NULL on OOM (status set). */
+static size_t *v8_line_starts(const char *data, size_t dlen, size_t *out_n, oc_status *st) {
+    size_t cap = 64, n = 0;
+    size_t *starts = (size_t *)malloc(cap * sizeof(size_t));
+    if (!starts) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory mapping coverage lines");
+        return NULL;
+    }
+    starts[n++] = 0;
+    for (size_t b = 0; b < dlen; b++) {
+        if (data[b] != '\n')
+            continue;
+        if (n == cap) {
+            cap *= 2;
+            size_t *g = (size_t *)realloc(starts, cap * sizeof(size_t));
+            if (!g) {
+                free(starts);
+                oc_status_set(st, OC_ERR_ALLOC, "out of memory mapping lines");
+                return NULL;
+            }
+            starts = g;
+        }
+        starts[n++] = b + 1;
+    }
+    *out_n = n;
+    return starts;
+}
+
+/* (SPRINT-26) one range item of the V8 entry: malformed shapes
+ * (negative or inverted offsets, past-file end) are skipped, honestly;
+ * the rest is appended. Returns the new write index. */
+static size_t v8_push_range(v8range *rng, size_t w, const oc_json *rj, size_t dlen) {
+    long count = (long)oc_json_as_num(oc_json_get(rj, "count"), 0.0);
+    double so = oc_json_as_num(oc_json_get(rj, "startOffset"), -1.0);
+    double eo = oc_json_as_num(oc_json_get(rj, "endOffset"), -1.0);
+    if (so < 0 || eo < so || (size_t)eo > dlen)
+        return w; /* malformed range: skipped, honestly */
+    rng[w].start = (size_t)so;
+    rng[w].end = (size_t)eo;
+    rng[w].count = count;
+    return w + 1;
+}
+
+/* (SPRINT-26) the flattened function ranges of one V8 entry: 1 with
+ * *out set (NULL when the entry carries no ranges), 0 on OOM (status
+ * set). */
+static int v8_collect_ranges(const oc_json *functions, size_t dlen, v8range **out, size_t *out_n,
+                             oc_status *st) {
+    *out = NULL;
+    *out_n = 0;
+    size_t n = 0;
+    for (size_t f = 0; functions && f < oc_json_size(functions); f++) {
+        const oc_json *ranges = oc_json_get(functions->items[f], "ranges");
+        if (ranges && ranges->type == OC_JSON_ARR)
+            n += oc_json_size(ranges);
+    }
+    if (n == 0)
+        return 1;
+    v8range *rng = (v8range *)malloc(n * sizeof(*rng));
+    if (!rng) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory storing V8 ranges");
+        return 0;
+    }
+    size_t w = 0;
+    for (size_t f = 0; f < oc_json_size(functions); f++) {
+        const oc_json *ranges = oc_json_get(functions->items[f], "ranges");
+        if (!ranges || ranges->type != OC_JSON_ARR)
+            continue;
+        for (size_t r = 0; r < oc_json_size(ranges); r++)
+            w = v8_push_range(rng, w, ranges->items[r], dlen);
+    }
+    *out = rng;
+    *out_n = w;
+    return 1;
+}
+
+/* (SPRINT-26) the per-line V8 projection: a line is an anchor when a
+ * function range contains its start byte, covered when the deepest
+ * (smallest) containing range has count > 0. Returns 0 on OOM (status
+ * set; both arrays freed). */
+static int v8_project_lines(const size_t *starts, size_t n_lines, const v8range *rng,
+                            size_t n_ranges, oc_status *st, uint32_t **out_a, size_t *out_na,
+                            uint32_t **out_c, size_t *out_nc) {
+    uint32_t *anchor = (uint32_t *)malloc(n_lines * sizeof(uint32_t));
+    uint32_t *covered = (uint32_t *)malloc(n_lines * sizeof(uint32_t));
+    if (!anchor || !covered) {
+        free(anchor);
+        free(covered);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing V8 anchors");
+        return 0;
+    }
+    size_t na = 0, nc = 0;
+    for (size_t l = 0; l < n_lines; l++) {
+        size_t b = starts[l];
+        /* deepest range containing the line start */
+        long best = -1;
+        size_t best_len = 0;
+        for (size_t r = 0; r < n_ranges; r++) {
+            if (rng[r].start <= b && b < rng[r].end) {
+                size_t len = rng[r].end - rng[r].start;
+                if (best < 0 || len < best_len) {
+                    best = rng[r].count;
+                    best_len = len;
+                }
+            }
+        }
+        if (best < 0)
+            continue; /* no function range claims this line */
+        anchor[na++] = (uint32_t)(l + 1);
+        if (best > 0)
+            covered[nc++] = (uint32_t)(l + 1);
+    }
+    *out_a = anchor;
+    *out_na = na;
+    *out_c = covered;
+    *out_nc = nc;
+    return 1;
+}
+
+/* (SPRINT-26) one V8 result entry: decode the url, read the file once
+ * for the offset-to-line map, flatten the ranges, project the lines,
+ * union the sets. Every scratch buffer is freed on every path.
+ * Returns OC_OK or the load-failing code (status set). */
+static oc_code v8_one_entry(oc_coverage *cov, const oc_json *entry, oc_arena *a, oc_status *st) {
+    const char *url = oc_json_as_str(oc_json_get(entry, "url"), "");
+    char *path = v8_url_to_path(a, url);
+    if (!path) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory decoding coverage url");
+        return OC_ERR_ALLOC;
+    }
+    char *data = NULL;
+    size_t dlen = 0;
+    oc_code rc = oc_read_file(path, &data, &dlen, st);
+    if (rc != OC_OK) {
+        oc_status_set(st, OC_ERR_IO,
+                      "V8 coverage url '%s' cannot be read for "
+                      "offset-to-line mapping",
+                      path);
+        return OC_ERR_IO;
+    }
+    size_t n_lines = 0;
+    size_t *starts = v8_line_starts(data, dlen, &n_lines, st);
+    if (!starts) {
+        free(data);
+        return OC_ERR_ALLOC;
+    }
+    v8range *rng = NULL;
+    size_t n_ranges = 0;
+    if (!v8_collect_ranges(oc_json_get(entry, "functions"), dlen, &rng, &n_ranges, st)) {
+        free(starts);
+        free(data);
+        return OC_ERR_ALLOC;
+    }
+    uint32_t *anchor = NULL, *covered = NULL;
+    size_t na = 0, nc = 0;
+    if (!v8_project_lines(starts, n_lines, rng, n_ranges, st, &anchor, &na, &covered, &nc)) {
+        free(rng);
+        free(starts);
+        free(data);
+        return OC_ERR_ALLOC;
+    }
+    free(rng);
+    free(starts);
+    free(data);
+    rc = cov_flush_entry(cov, path, anchor, na, covered, nc, "out of memory composing V8 anchors",
+                         "out of memory composing V8 anchors", st);
+    free(anchor);
+    free(covered);
+    if (rc != OC_OK)
+        return rc;
+    cov->files_loaded++;
+    return OC_OK;
+}
+
 static oc_code load_v8(oc_coverage *cov, const oc_json *root, oc_arena *a, oc_status *st) {
     const oc_json *result = oc_json_get(root, "result");
     if (!result || result->type != OC_JSON_ARR) {
@@ -336,134 +560,9 @@ static oc_code load_v8(oc_coverage *cov, const oc_json *root, oc_arena *a, oc_st
         const oc_json *entry = result->items[i];
         if (entry->type != OC_JSON_OBJ)
             continue;
-        const char *url = oc_json_as_str(oc_json_get(entry, "url"), "");
-        char *path = v8_url_to_path(a, url);
-        if (!path) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory decoding coverage url");
-            return OC_ERR_ALLOC;
-        }
-        char *data = NULL;
-        size_t dlen = 0;
-        oc_code rc = oc_read_file(path, &data, &dlen, st);
-        if (rc != OC_OK) {
-            oc_status_set(st, OC_ERR_IO,
-                          "V8 coverage url '%s' cannot be read for "
-                          "offset-to-line mapping",
-                          path);
-            return OC_ERR_IO;
-        }
-        /* line starts (1-based line numbers, offset 0-based bytes) */
-        size_t cap_lines = 64, n_lines = 0;
-        size_t *starts = (size_t *)malloc(cap_lines * sizeof(size_t));
-        if (!starts) {
-            free(data);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory mapping coverage lines");
-            return OC_ERR_ALLOC;
-        }
-        starts[n_lines++] = 0;
-        for (size_t b = 0; b < dlen; b++) {
-            if (data[b] == '\n') {
-                if (n_lines == cap_lines) {
-                    cap_lines *= 2;
-                    size_t *g = (size_t *)realloc(starts, cap_lines * sizeof(size_t));
-                    if (!g) {
-                        free(starts);
-                        free(data);
-                        oc_status_set(st, OC_ERR_ALLOC, "out of memory mapping lines");
-                        return OC_ERR_ALLOC;
-                    }
-                    starts = g;
-                }
-                starts[n_lines++] = b + 1;
-            }
-        }
-        /* flatten all function ranges */
-        typedef struct {
-            size_t start, end;
-            long count;
-        } v8range;
-        const oc_json *functions = oc_json_get(entry, "functions");
-        size_t n_ranges = 0;
-        for (size_t f = 0; functions && f < oc_json_size(functions); f++) {
-            const oc_json *ranges = oc_json_get(functions->items[f], "ranges");
-            if (ranges && ranges->type == OC_JSON_ARR)
-                n_ranges += oc_json_size(ranges);
-        }
-        v8range *rng = NULL;
-        if (n_ranges > 0) {
-            rng = (v8range *)malloc(n_ranges * sizeof(*rng));
-            if (!rng) {
-                free(starts);
-                free(data);
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory storing V8 ranges");
-                return OC_ERR_ALLOC;
-            }
-            size_t w = 0;
-            for (size_t f = 0; f < oc_json_size(functions); f++) {
-                const oc_json *ranges = oc_json_get(functions->items[f], "ranges");
-                if (!ranges || ranges->type != OC_JSON_ARR)
-                    continue;
-                for (size_t r = 0; r < oc_json_size(ranges); r++) {
-                    const oc_json *rj = ranges->items[r];
-                    long count = (long)oc_json_as_num(oc_json_get(rj, "count"), 0.0);
-                    double so = oc_json_as_num(oc_json_get(rj, "startOffset"), -1.0);
-                    double eo = oc_json_as_num(oc_json_get(rj, "endOffset"), -1.0);
-                    if (so < 0 || eo < so || (size_t)eo > dlen)
-                        continue; /* malformed range: skipped, honestly */
-                    rng[w].start = (size_t)so;
-                    rng[w].end = (size_t)eo;
-                    rng[w].count = count;
-                    w++;
-                }
-            }
-            n_ranges = w;
-        }
-        uint32_t *anchor = (uint32_t *)malloc(n_lines * sizeof(uint32_t));
-        uint32_t *covered = (uint32_t *)malloc(n_lines * sizeof(uint32_t));
-        if (!anchor || !covered) {
-            free(anchor);
-            free(covered);
-            free(rng);
-            free(starts);
-            free(data);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing V8 anchors");
-            return OC_ERR_ALLOC;
-        }
-        size_t n_anchor = 0, n_covered = 0;
-        for (size_t l = 0; l < n_lines; l++) {
-            size_t b = starts[l];
-            /* deepest range containing the line start */
-            long best = -1;
-            size_t best_len = 0;
-            for (size_t r = 0; r < n_ranges; r++) {
-                if (rng[r].start <= b && b < rng[r].end) {
-                    size_t len = rng[r].end - rng[r].start;
-                    if (best < 0 || len < best_len) {
-                        best = rng[r].count;
-                        best_len = len;
-                    }
-                }
-            }
-            if (best < 0)
-                continue; /* no function range claims this line */
-            anchor[n_anchor++] = (uint32_t)(l + 1);
-            if (best > 0)
-                covered[n_covered++] = (uint32_t)(l + 1);
-        }
-        free(rng);
-        free(starts);
-        free(data);
-        oc_cov_file *e = cov_entry(cov, path);
-        if (!e || !set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, anchor, n_anchor) ||
-            !set_union(&e->covered, &e->n_covered, &e->cap_covered, covered, n_covered)) {
-            free(anchor);
-            free(covered);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing V8 anchors");
-            return OC_ERR_ALLOC;
-        }
-        free(anchor);
-        free(covered);
-        cov->files_loaded++;
+        oc_code rc = v8_one_entry(cov, entry, a, st);
+        if (rc != OC_OK)
+            return rc;
     }
     return OC_OK;
 }
@@ -498,6 +597,33 @@ typedef struct {
     oc_cov_file *entry;
 } jacoco_state;
 
+/* (SPRINT-26) spaces then '=' after an attribute-name run (q is the
+ * position just past the name): the position just past the '=' when
+ * the shape matches, NULL otherwise. */
+static const char *jacoco_attr_after_eq(const char *q, const char *tag_end) {
+    while (q < tag_end && (*q == ' ' || *q == '\t'))
+        q++;
+    if (q >= tag_end || *q != '=')
+        return NULL;
+    return q + 1;
+}
+
+/* (SPRINT-26) the quoted value after an attribute's '=': 1 value
+ * captured, 0 no quote at this position (the scan may retry), -1
+ * unterminated quote (the whole attribute fails). */
+static int jacoco_attr_value(const char *q, const char *tag_end, oc_arena *a, const char **out) {
+    while (q < tag_end && (*q == ' ' || *q == '\t'))
+        q++;
+    if (q >= tag_end || (*q != '"' && *q != '\''))
+        return 0;
+    char quote = *q++;
+    const char *end = memchr(q, quote, (size_t)(tag_end - q));
+    if (!end)
+        return -1;
+    *out = oc_arena_strndup(a, q, (size_t)(end - q));
+    return 1;
+}
+
 /* Extract an attribute value from a tag body between tag_end points. */
 static const char *jacoco_attr(const char *tag, const char *tag_end, const char *attr,
                                oc_arena *a) {
@@ -505,23 +631,187 @@ static const char *jacoco_attr(const char *tag, const char *tag_end, const char 
     for (const char *p = tag; p < tag_end; p++) {
         if (*p != attr[0] || (size_t)(tag_end - p) <= alen || memcmp(p, attr, alen) != 0)
             continue;
-        const char *q = p + alen;
-        while (q < tag_end && (*q == ' ' || *q == '\t'))
-            q++;
-        if (q >= tag_end || *q != '=')
+        const char *q = jacoco_attr_after_eq(p + alen, tag_end);
+        if (!q)
             continue;
-        q++;
-        while (q < tag_end && (*q == ' ' || *q == '\t'))
-            q++;
-        if (q >= tag_end || (*q != '"' && *q != '\''))
-            continue;
-        char quote = *q++;
-        const char *end = memchr(q, quote, (size_t)(tag_end - q));
-        if (!end)
-            return NULL;
-        return oc_arena_strndup(a, q, (size_t)(end - q));
+        const char *v = NULL;
+        if (jacoco_attr_value(q, tag_end, a, &v) != 0)
+            return v; /* the value, or NULL when unterminated/OOM */
     }
     return NULL;
+}
+
+/* (SPRINT-26) a comment/DOCTYPE or processing-instruction construct:
+ * skip it whole. Returns 1 skipped (retry the scan), 0 not such a
+ * construct, -1 unterminated (the reader stops honestly). *pp sits
+ * just past the '<'. */
+
+/* (SPRINT-26) the tag-name run: the bytes up to whitespace or '>'. */
+
+/* (SPRINT-26) the bounded-XML token helpers are shared with the
+ * manifest readers (src/xmlmini.c); these are the reader-local
+ * spellings. */
+static int jacoco_skip_construct(const char **pp, const char *c) {
+    (void)c;
+    return oc_xml_skip_construct(pp);
+}
+
+static size_t jacoco_name_len(const char *c) {
+    return oc_xml_name_len(c);
+}
+
+static char *xml_attr_cov(oc_arena *a, const char *s, const char *attr) {
+    return oc_xml_attr_quoted(a, s, attr);
+}
+
+/* (SPRINT-26) one bounded-XML token step for the coverage readers (the
+ * same shape supply.c's manifest readers share; the cross-file
+ * unification is a later batch): skip comments/DOCTYPE/processing
+ * instructions, then parse the next tag head. Outputs: *closing,
+ * *nstart and *nlen, *selfclosing, *gt (the tag's '>'); *pp ends past
+ * the tag. Returns 1 tag parsed, 0 end of input, -1 unterminated. */
+static int jacoco_scan_tag(const char **pp, const char **nstart, size_t *nlen, int *closing,
+                           int *selfclosing, const char **gt) {
+    for (;;) {
+        const char *lt = strchr(*pp, '<');
+        if (!lt)
+            return 0;
+        *pp = lt + 1;
+        int skip = jacoco_skip_construct(pp, *pp);
+        if (skip < 0)
+            return -1;
+        if (skip > 0)
+            continue; /* skipped construct: retry the scan */
+        const char *c = *pp;
+        *closing = (*c == '/');
+        if (*closing)
+            c++;
+        *nstart = c;
+        *nlen = jacoco_name_len(c);
+        const char *g = strchr(c, '>');
+        if (!g)
+            return -1;
+        *selfclosing = (g > c && g[-1] == '/');
+        *gt = g;
+        *pp = g + 1;
+        return 1;
+    }
+}
+
+/* (SPRINT-26) the <package> open/close: the name attr is the package
+ * root; the close clears it. A selfclosing package updates nothing. */
+static void jacoco_package(jacoco_state *js, const char *nstart, const char *gt, int closing,
+                           int selfclosing, oc_arena *a) {
+    if (closing) {
+        js->pkg = NULL;
+        js->sfile = NULL;
+        return;
+    }
+    if (selfclosing)
+        return;
+    js->pkg = jacoco_attr(nstart, gt, "name", a);
+    js->sfile = NULL;
+}
+
+/* (SPRINT-26) the <sourcefile> open: the pkg/name join becomes the
+ * entry (one files_loaded per sourcefile element); the close clears
+ * it. Returns OC_OK or OC_ERR_ALLOC (status set). */
+static oc_code jacoco_sourcefile(oc_coverage *cov, jacoco_state *js, const char *nstart,
+                                 const char *gt, int closing, int selfclosing, oc_arena *a,
+                                 oc_status *st) {
+    if (closing) {
+        js->sfile = NULL;
+        js->entry = NULL;
+        return OC_OK;
+    }
+    if (selfclosing)
+        return OC_OK;
+    js->sfile = jacoco_attr(nstart, gt, "name", a);
+    js->entry = NULL;
+    if (js->pkg && js->sfile) {
+        char joined[1200];
+        if (snprintf(joined, sizeof(joined), "%s/%s", js->pkg, js->sfile) < (int)sizeof(joined)) {
+            js->entry = cov_entry(cov, joined);
+            if (!js->entry) {
+                oc_status_set(st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
+                return OC_ERR_ALLOC;
+            }
+        }
+    }
+    if (js->entry)
+        cov->files_loaded++;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the <method> open: the `line` attribute is the anchor;
+ * coverage is decided by the method's LINE counter below (or 0 when
+ * absent). */
+static void jacoco_method_open(jacoco_state *js, const char *nstart, const char *gt, oc_arena *a) {
+    js->in_method = 1;
+    js->method_covered = 0;
+    double ln = 0.0;
+    const char *lattr = jacoco_attr(nstart, gt, "line", a);
+    if (lattr)
+        ln = strtod(lattr, NULL);
+    js->method_line = ln >= 1 ? (size_t)ln : 0;
+}
+
+/* (SPRINT-26) the </method> close: flush the method anchor, covered
+ * when its LINE counter said so. Returns OC_OK or OC_ERR_ALLOC (status
+ * set). */
+static oc_code jacoco_method_close(jacoco_state *js, oc_status *st) {
+    if (js->in_method && js->method_line >= 1) {
+        uint32_t anchor[1] = {(uint32_t)js->method_line};
+        uint32_t covered[1] = {(uint32_t)js->method_line};
+        if (!set_union(&js->entry->anchor, &js->entry->n_anchor, &js->entry->cap_anchor, anchor,
+                       1) ||
+            (js->method_covered > 0 && !set_union(&js->entry->covered, &js->entry->n_covered,
+                                                  &js->entry->cap_covered, covered, 1))) {
+            oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning JaCoCo lines");
+            return OC_ERR_ALLOC;
+        }
+    }
+    js->in_method = 0;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the <method> open/close pair of one entry. */
+static oc_code jacoco_method(jacoco_state *js, const char *nstart, const char *gt, int closing,
+                             int selfclosing, oc_arena *a, oc_status *st) {
+    if (closing)
+        return jacoco_method_close(js, st);
+    if (!selfclosing)
+        jacoco_method_open(js, nstart, gt, a);
+    return OC_OK;
+}
+
+/* (SPRINT-26) the <counter> inside a method: decisive only for
+ * type="LINE"; everything else is skipped. */
+static void jacoco_counter(jacoco_state *js, const char *nstart, const char *gt, oc_arena *a) {
+    const char *ctype = jacoco_attr(nstart, gt, "type", a);
+    if (ctype && strcmp(ctype, "LINE") == 0) {
+        const char *cattr = jacoco_attr(nstart, gt, "covered", a);
+        js->method_covered = cattr ? strtol(cattr, NULL, 10) : 0;
+    }
+}
+
+/* (SPRINT-26) one recognized JaCoCo tag inside the <report> root:
+ * package/sourcefile/method/counter state updates (anything else is
+ * skipped honestly). Returns OC_OK or OC_ERR_ALLOC (status set). */
+static oc_code jacoco_tag(oc_coverage *cov, jacoco_state *js, const char *nstart, size_t nlen,
+                          int closing, int selfclosing, const char *gt, oc_arena *a,
+                          oc_status *st) {
+    if (nlen == 7 && memcmp(nstart, "package", 7) == 0) {
+        jacoco_package(js, nstart, gt, closing, selfclosing, a);
+        return OC_OK;
+    }
+    if (nlen == 10 && memcmp(nstart, "sourcefile", 10) == 0)
+        return jacoco_sourcefile(cov, js, nstart, gt, closing, selfclosing, a, st);
+    if (nlen == 6 && memcmp(nstart, "method", 6) == 0 && js->entry)
+        return jacoco_method(js, nstart, gt, closing, selfclosing, a, st);
+    if (nlen == 7 && memcmp(nstart, "counter", 7) == 0 && js->in_method)
+        jacoco_counter(js, nstart, gt, a);
+    return OC_OK;
 }
 
 static oc_code load_jacoco(oc_coverage *cov, const char *data, size_t len, oc_arena *a,
@@ -530,115 +820,25 @@ static oc_code load_jacoco(oc_coverage *cov, const char *data, size_t len, oc_ar
     jacoco_state js;
     memset(&js, 0, sizeof(js));
     int saw_report = 0;
-
     const char *p = data;
     while (p && *p) {
-        const char *lt = strchr(p, '<');
-        if (!lt)
-            break;
-        const char *c = lt + 1;
-        if (*c == '!') { /* comment/DOCTYPE: skip whole construct */
-            if (c[1] == '-' && c[2] == '-') {
-                const char *end = strstr(c + 3, "-->");
-                if (!end)
-                    break;
-                p = end + 3;
-            } else {
-                const char *end = strchr(c, '>');
-                if (!end)
-                    break;
-                p = end + 1;
-            }
-            continue;
-        }
-        if (*c == '?') {
-            const char *end = strchr(c, '>');
-            if (!end)
-                break;
-            p = end + 1;
-            continue;
-        }
-        int closing = (*c == '/');
-        if (closing)
-            c++;
-        const char *nstart = c;
-        while (*c && *c != '>' && *c != ' ' && *c != '\t' && *c != '\r' && *c != '\n' && *c != '/')
-            c++;
-        size_t nlen = (size_t)(c - nstart);
-        const char *gt = strchr(c, '>');
-        if (!gt)
-            break;
-        int selfclosing = (gt > c && gt[-1] == '/');
-        p = gt + 1;
+        const char *nstart = NULL;
+        size_t nlen = 0;
+        int closing = 0, selfclosing = 0;
+        const char *gt = NULL;
+        if (jacoco_scan_tag(&p, &nstart, &nlen, &closing, &selfclosing, &gt) != 1)
+            break; /* end of input or unterminated: the scan stops honestly */
         if (nlen == 0)
             continue;
-
         if (!closing && nlen == 6 && memcmp(nstart, "report", 6) == 0) {
             saw_report = 1;
             continue;
         }
         if (!saw_report)
             continue; /* everything before the report root is ignored */
-
-        if (!closing && nlen == 7 && memcmp(nstart, "package", 7) == 0 && !selfclosing) {
-            js.pkg = jacoco_attr(nstart, gt, "name", a);
-            js.sfile = NULL;
-        } else if (closing && nlen == 7 && memcmp(nstart, "package", 7) == 0) {
-            js.pkg = NULL;
-            js.sfile = NULL;
-        } else if (!closing && nlen == 10 && memcmp(nstart, "sourcefile", 10) == 0 &&
-                   !selfclosing) {
-            js.sfile = jacoco_attr(nstart, gt, "name", a);
-            js.entry = NULL;
-            if (js.pkg && js.sfile) {
-                char joined[1200];
-                if (snprintf(joined, sizeof(joined), "%s/%s", js.pkg, js.sfile) <
-                    (int)sizeof(joined)) {
-                    js.entry = cov_entry(cov, joined);
-                    if (!js.entry) {
-                        oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                        return OC_ERR_ALLOC;
-                    }
-                }
-            }
-            if (js.entry)
-                cov->files_loaded++;
-        } else if (closing && nlen == 10 && memcmp(nstart, "sourcefile", 10) == 0) {
-            js.sfile = NULL;
-            js.entry = NULL;
-        } else if (js.entry && !closing && nlen == 6 && memcmp(nstart, "method", 6) == 0 &&
-                   !selfclosing) {
-            /* method anchor: the `line` attribute; coverage decided by
-             * the method's LINE counter below (or 0 when absent) */
-            js.in_method = 1;
-            js.method_covered = 0;
-            double ln = 0.0;
-            const char *lattr = jacoco_attr(nstart, gt, "line", a);
-            if (lattr)
-                ln = strtod(lattr, NULL);
-            js.method_line = ln >= 1 ? (size_t)ln : 0;
-        } else if (js.entry && closing && nlen == 6 && memcmp(nstart, "method", 6) == 0) {
-            if (js.in_method && js.method_line >= 1) {
-                uint32_t anchor[1] = {(uint32_t)js.method_line};
-                uint32_t covered[1] = {(uint32_t)js.method_line};
-                if (!set_union(&js.entry->anchor, &js.entry->n_anchor, &js.entry->cap_anchor,
-                               anchor, 1) ||
-                    (js.method_covered > 0 && !set_union(&js.entry->covered, &js.entry->n_covered,
-                                                         &js.entry->cap_covered, covered, 1))) {
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning JaCoCo lines");
-                    return OC_ERR_ALLOC;
-                }
-            }
-            js.in_method = 0;
-        } else if (js.in_method && nlen == 7 && memcmp(nstart, "counter", 7) == 0) {
-            /* <counter type="LINE" missed=".." covered=".."/>: decisive
-             * only for type="LINE"; everything else is skipped */
-            const char *ctype = jacoco_attr(nstart, gt, "type", a);
-            if (ctype && strcmp(ctype, "LINE") == 0) {
-                const char *cattr = jacoco_attr(nstart, gt, "covered", a);
-                js.method_covered = cattr ? strtol(cattr, NULL, 10) : 0;
-            }
-        }
+        oc_code rc = jacoco_tag(cov, &js, nstart, nlen, closing, selfclosing, gt, a, st);
+        if (rc != OC_OK)
+            return rc;
     }
     if (!saw_report) {
         oc_status_set(st, OC_ERR_USAGE, "coverage file is XML but carries no <report> root");
@@ -677,6 +877,214 @@ static void free_seen_set(char **seen, size_t n_seen) {
     free(seen);
 }
 
+/* (SPRINT-26) the distinct-path tracking set of the record-per-line
+ * text loaders (go coverprofile, lcov): 1 the path is new and now
+ * tracked, 0 already seen, -1 OOM (the caller fails the load). */
+static int cov_seen_push(char ***seen, size_t *n_seen, size_t *cap_seen, const char *path) {
+    for (size_t k = 0; k < *n_seen; k++) {
+        if (strcmp((*seen)[k], path) == 0)
+            return 0;
+    }
+    if (*n_seen == *cap_seen) {
+        size_t ncap = *cap_seen ? *cap_seen * 2 : 8;
+        char **grown = (char **)realloc(*seen, ncap * sizeof(*grown));
+        if (!grown)
+            return -1;
+        *seen = grown;
+        *cap_seen = ncap;
+    }
+    (*seen)[*n_seen] = strdup(path);
+    if (!(*seen)[*n_seen])
+        return -1;
+    (*n_seen)++;
+    return 1;
+}
+
+/* (SPRINT-26) the text-format line reader shared by the record-per-
+ * line loaders: the visible line (trailing \r stripped) and *pp
+ * advanced past the newline (NULL at end of input). */
+static const char *cov_next_line(const char **pp, size_t *out_len) {
+    const char *p = *pp;
+    const char *eol = strchr(p, '\n');
+    size_t linelen = eol ? (size_t)(eol - p) : strlen(p);
+    if (linelen > 0 && p[linelen - 1] == '\r')
+        linelen--;
+    *out_len = linelen;
+    *pp = eol ? eol + 1 : NULL;
+    return p;
+}
+
+/* (SPRINT-26) one parsed coverprofile block record. */
+typedef struct {
+    char path[1024];
+    unsigned long sl;
+    unsigned long el;
+    long count;
+} go_block;
+
+/* (SPRINT-26) the "startLine.startCol,endLine.endCol" position of one
+ * coverprofile record. Returns OC_OK or OC_ERR_USAGE (status set). */
+static oc_code go_parse_pos(const char *pos, size_t pos_len, unsigned long *sl, unsigned long *el,
+                            const char *src_name, size_t lineno, oc_status *st) {
+    char posbuf[96];
+    if (pos_len == 0 || pos_len >= sizeof(posbuf)) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad position", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    memcpy(posbuf, pos, pos_len);
+    posbuf[pos_len] = '\0';
+    char *endp = NULL;
+    *sl = strtoul(posbuf, &endp, 10);
+    if (endp == posbuf || *endp != '.') {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad start line", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    const char *comma = strchr(endp, ',');
+    if (!comma) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: missing ','", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    *el = strtoul(comma + 1, &endp, 10);
+    if (endp == comma + 1 || *endp != '.') {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad end line", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the count field of one coverprofile record (the third
+ * field, after numStmts). Returns OC_OK or OC_ERR_USAGE (status set). */
+static oc_code go_parse_count(const char *line, size_t linelen, const char *space, long *count,
+                              const char *src_name, size_t lineno, oc_status *st) {
+    const char *cs = space + 1;
+    /* fields: "numStmts count" -- skip to the last field */
+    const char *s2 = memchr(cs, ' ', linelen - (size_t)(cs - line));
+    if (!s2) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: missing count", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    size_t c2len = linelen - (size_t)((s2 + 1) - line);
+    char cntbuf[64];
+    if (c2len == 0 || c2len >= sizeof(cntbuf)) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad count", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    memcpy(cntbuf, s2 + 1, c2len);
+    cntbuf[c2len] = '\0';
+    char *cend = NULL;
+    *count = strtol(cntbuf, &cend, 10);
+    if (cend == cntbuf || *cend != '\0') {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad count", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) one coverprofile record "path:startLine.startCol,
+ * endLine.endCol numStmts count" parsed into blk. Returns OC_OK or
+ * OC_ERR_USAGE (status set, naming the record line). */
+static oc_code go_parse_block(const char *line, size_t linelen, go_block *blk, const char *src_name,
+                              size_t lineno, oc_status *st) {
+    /* "path:startLine.startCol,endLine.endCol numStmts count" */
+    const char *colon = memchr(line, ':', linelen);
+    const char *space = memchr(line, ' ', linelen);
+    if (!colon || !space || space < colon) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu is not a block record",
+                      src_name, lineno);
+        return OC_ERR_USAGE;
+    }
+    size_t plen = (size_t)(colon - line);
+    if (plen == 0 || plen >= sizeof(blk->path)) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad file path", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    memcpy(blk->path, line, plen);
+    blk->path[plen] = '\0';
+    oc_code rc = go_parse_pos(colon + 1, (size_t)(space - (colon + 1)), &blk->sl, &blk->el,
+                              src_name, lineno, st);
+    if (rc != OC_OK)
+        return rc;
+    rc = go_parse_count(line, linelen, space, &blk->count, src_name, lineno, st);
+    if (rc != OC_OK)
+        return rc;
+    if (blk->sl < 1 || blk->el < blk->sl) {
+        oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad line range", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    if (blk->el > OC_COV_MAX_LINE || blk->sl > OC_COV_MAX_LINE) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "go coverprofile '%s' line %zu: line range %lu-%lu exceeds the "
+                      "analysis budget (%lu lines per record)",
+                      src_name, lineno, blk->sl, blk->el, OC_COV_MAX_LINE);
+        return OC_ERR_USAGE;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the record's entry join + the distinct-path meta count
+ * (the coverprofile has one record per BLOCK; files_loaded counts
+ * distinct paths). Returns the entry, NULL on OOM (status set). */
+static oc_cov_file *go_track_entry(oc_coverage *cov, char ***seen, size_t *n_seen, size_t *cap_seen,
+                                   const char *path, oc_status *st) {
+    oc_cov_file *e = cov_entry(cov, path);
+    if (!e) {
+        oc_status_set(st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
+        return NULL;
+    }
+    int fresh = cov_seen_push(seen, n_seen, cap_seen, path);
+    if (fresh < 0) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory tracking coverprofile paths");
+        return NULL;
+    }
+    if (fresh > 0)
+        cov->files_loaded++;
+    return e;
+}
+
+/* (SPRINT-26) one block's line-range projection: the inclusive sl..el
+ * span is anchored on the entry and covered when count > 0. Returns
+ * OC_OK or OC_ERR_ALLOC (status set). */
+static oc_code go_apply_block(oc_cov_file *e, const go_block *blk, oc_status *st) {
+    size_t span = (size_t)(blk->el - blk->sl + 1);
+    uint32_t *lines = (uint32_t *)malloc(span * sizeof(uint32_t));
+    if (!lines) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing go coverprofile lines");
+        return OC_ERR_ALLOC;
+    }
+    for (size_t l = 0; l < span; l++)
+        lines[l] = (uint32_t)(blk->sl + l);
+    size_t all_n = 0;
+    uint32_t *all = set_build(lines, span, &all_n);
+    size_t cov_n = 0;
+    uint32_t *covl = blk->count > 0 ? set_build(lines, span, &cov_n) : NULL;
+    free(lines);
+    if (span > 0 && (!all || (blk->count > 0 && !covl))) {
+        free(all);
+        free(covl);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing go coverprofile anchors");
+        return OC_ERR_ALLOC;
+    }
+    int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, all, all_n);
+    if (ok && covl)
+        ok = set_union(&e->covered, &e->n_covered, &e->cap_covered, covl, cov_n);
+    free(all);
+    free(covl);
+    if (!ok) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning go coverprofile lines");
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
 static oc_code load_go_coverprofile(oc_coverage *cov, const char *data, const char *src_name,
                                     oc_status *st) {
     const char *p = data;
@@ -687,184 +1095,36 @@ static oc_code load_go_coverprofile(oc_coverage *cov, const char *data, const ch
      * has one record per BLOCK) */
     char **seen = NULL;
     size_t n_seen = 0, cap_seen = 0;
+    oc_code rc = OC_OK;
     while (p && *p) {
-        const char *eol = strchr(p, '\n');
-        size_t linelen = eol ? (size_t)(eol - p) : strlen(p);
-        if (linelen > 0 && p[linelen - 1] == '\r')
-            linelen--;
+        size_t linelen = 0;
+        const char *line = cov_next_line(&p, &linelen);
         lineno++;
-        if (linelen == 0) {
-            p = eol ? eol + 1 : NULL;
+        if (linelen == 0)
             continue;
-        }
-        if (!seen_mode && linelen >= 5 && memcmp(p, "mode:", 5) == 0) {
+        if (!seen_mode && linelen >= 5 && memcmp(line, "mode:", 5) == 0) {
             seen_mode = 1;
-            p = eol ? eol + 1 : NULL;
             continue;
         }
-        /* "path:startLine.startCol,endLine.endCol numStmts count" */
-        const char *colon = memchr(p, ':', linelen);
-        const char *space = memchr(p, ' ', linelen);
-        if (!colon || !space || space < colon) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu is not a block record",
-                          src_name, lineno);
-            return OC_ERR_USAGE;
-        }
-        char path[1024];
-        size_t plen = (size_t)(colon - p);
-        if (plen == 0 || plen >= sizeof(path)) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad file path",
-                          src_name, lineno);
-            return OC_ERR_USAGE;
-        }
-        memcpy(path, p, plen);
-        path[plen] = '\0';
-        /* position = startLine.startCol,endLine.endCol */
-        const char *pos = colon + 1;
-        size_t pos_len = (size_t)(space - pos);
-        char posbuf[96];
-        if (pos_len == 0 || pos_len >= sizeof(posbuf)) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad position", src_name,
-                          lineno);
-            return OC_ERR_USAGE;
-        }
-        memcpy(posbuf, pos, pos_len);
-        posbuf[pos_len] = '\0';
-        unsigned long sl = 0, el = 0;
-        char *endp = NULL;
-        sl = strtoul(posbuf, &endp, 10);
-        if (endp == posbuf || *endp != '.') {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad start line",
-                          src_name, lineno);
-            return OC_ERR_USAGE;
-        }
-        const char *comma = strchr(endp, ',');
-        if (!comma) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: missing ','", src_name,
-                          lineno);
-            return OC_ERR_USAGE;
-        }
-        el = strtoul(comma + 1, &endp, 10);
-        if (endp == comma + 1 || *endp != '.') {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad end line", src_name,
-                          lineno);
-            return OC_ERR_USAGE;
-        }
-        /* count is the third field (after numStmts) */
-        char cntbuf[64];
-        size_t clen = linelen - (size_t)(space - p);
-        const char *cs = space + 1;
-        /* fields: "numStmts count" -- skip to the last field */
-        const char *c2 = cs;
-        size_t c2len = clen;
-        const char *s2 = memchr(cs, ' ', c2len);
-        if (!s2) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: missing count",
-                          src_name, lineno);
-            return OC_ERR_USAGE;
-        }
-        c2 = s2 + 1;
-        c2len = linelen - (size_t)(c2 - p);
-        if (c2len == 0 || c2len >= sizeof(cntbuf)) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad count", src_name,
-                          lineno);
-            return OC_ERR_USAGE;
-        }
-        memcpy(cntbuf, c2, c2len);
-        cntbuf[c2len] = '\0';
-        char *cend = NULL;
-        long count = strtol(cntbuf, &cend, 10);
-        if (cend == cntbuf || *cend != '\0') {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad count", src_name,
-                          lineno);
-            return OC_ERR_USAGE;
-        }
-        if (sl < 1 || el < sl) {
-            oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' line %zu: bad line range",
-                          src_name, lineno);
-            return OC_ERR_USAGE;
-        }
-        if (el > OC_COV_MAX_LINE || sl > OC_COV_MAX_LINE) {
-            oc_status_set(st, OC_ERR_USAGE,
-                          "go coverprofile '%s' line %zu: line range %lu-%lu exceeds the "
-                          "analysis budget (%lu lines per record)",
-                          src_name, lineno, sl, el, OC_COV_MAX_LINE);
-            return OC_ERR_USAGE;
-        }
-        oc_cov_file *e = cov_entry(cov, path);
+        go_block blk;
+        rc = go_parse_block(line, linelen, &blk, src_name, lineno, st);
+        if (rc != OC_OK)
+            break;
+        oc_cov_file *e = go_track_entry(cov, &seen, &n_seen, &cap_seen, blk.path, st);
         if (!e) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-            free_seen_set(seen, n_seen);
-            return OC_ERR_ALLOC;
+            rc = OC_ERR_ALLOC;
+            break;
         }
-        int fresh = 1;
-        for (size_t k = 0; k < n_seen; k++) {
-            if (strcmp(seen[k], path) == 0) {
-                fresh = 0;
-                break;
-            }
-        }
-        if (fresh) {
-            if (n_seen == cap_seen) {
-                size_t ncap = cap_seen ? cap_seen * 2 : 8;
-                char **grown = (char **)realloc(seen, ncap * sizeof(*grown));
-                if (!grown) {
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory tracking coverprofile paths");
-                    free_seen_set(seen, n_seen);
-                    return OC_ERR_ALLOC;
-                }
-                seen = grown;
-                cap_seen = ncap;
-            }
-            seen[n_seen] = strdup(path);
-            if (!seen[n_seen]) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory tracking coverprofile paths");
-                free_seen_set(seen, n_seen);
-                return OC_ERR_ALLOC;
-            }
-            n_seen++;
-            cov->files_loaded++;
-        }
-        size_t span = (size_t)(el - sl + 1);
-        uint32_t *lines = (uint32_t *)malloc(span * sizeof(uint32_t));
-        if (!lines) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing go coverprofile lines");
-            free_seen_set(seen, n_seen);
-            return OC_ERR_ALLOC;
-        }
-        for (size_t l = 0; l < span; l++)
-            lines[l] = (uint32_t)(sl + l);
-        size_t all_n = 0;
-        uint32_t *all = set_build(lines, span, &all_n);
-        size_t cov_n = 0;
-        uint32_t *covl = count > 0 ? set_build(lines, span, &cov_n) : NULL;
-        free(lines);
-        if (span > 0 && (!all || (count > 0 && !covl))) {
-            free(all);
-            free(covl);
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory composing go coverprofile anchors");
-            free_seen_set(seen, n_seen);
-            return OC_ERR_ALLOC;
-        }
-        int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, all, all_n);
-        if (ok && covl)
-            ok = set_union(&e->covered, &e->n_covered, &e->cap_covered, covl, cov_n);
-        free(all);
-        free(covl);
-        if (!ok) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning go coverprofile lines");
-            free_seen_set(seen, n_seen);
-            return OC_ERR_ALLOC;
-        }
-        p = eol ? eol + 1 : NULL;
+        rc = go_apply_block(e, &blk, st);
+        if (rc != OC_OK)
+            break;
     }
-    if (!seen_mode) {
+    if (rc == OC_OK && !seen_mode) {
         oc_status_set(st, OC_ERR_USAGE, "go coverprofile '%s' lacks a 'mode:' header", src_name);
-        free_seen_set(seen, n_seen);
-        return OC_ERR_USAGE;
+        rc = OC_ERR_USAGE;
     }
     free_seen_set(seen, n_seen);
-    return OC_OK;
+    return rc;
 }
 
 /* LCOV adapter (SPRINT-15, docs/LANGUAGES.md Rust section 6): the
@@ -890,188 +1150,239 @@ static oc_code load_go_coverprofile(oc_coverage *cov, const char *data, const ch
  * fails LOUD (the Go coverprofile discipline): a DA/BRDA/LF/LH/
  * end_of_record before any SF:, a non-numeric DA line or count, or EOF
  * inside an open record are USAGE errors, never silently partial. */
+
+/* (SPRINT-27 W6) the lcov scanner's mutable state, one struct instead
+ * of the eight threaded parameters (the OC023 self-scan finding): the
+ * coverage being built, the current SF entry, the distinct-path seen
+ * set, the report provenance and the status sink. The per-record
+ * fields (the key line and its value) are set by the loop before each
+ * dispatch. */
+typedef struct lcov_scan {
+    oc_coverage *cov;
+    oc_cov_file *cur;
+    char **seen;
+    size_t n_seen, cap_seen;
+    const char *src_name;
+    size_t lineno;
+    oc_status *st;
+    const char *line;
+    size_t klen, vlen;
+    const char *val;
+} lcov_scan;
+
+/* (SPRINT-26) one SF: record: join the entry, track the distinct path
+ * (files_loaded counts one entry per distinct SF, the coverprofile
+ * discipline). Returns OC_OK (the entry is stored via ls->cur) or
+ * the load-failing code (status set where the contract carries a
+ * message). */
+static oc_code lcov_sf(lcov_scan *ls) {
+    char path[1024];
+    if (ls->vlen == 0 || ls->vlen >= sizeof(path)) {
+        oc_status_set(ls->st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad SF path", ls->src_name,
+                      ls->lineno);
+        return OC_ERR_USAGE;
+    }
+    memcpy(path, ls->val, ls->vlen);
+    path[ls->vlen] = '\0';
+    oc_cov_file *cur = cov_entry(ls->cov, path);
+    if (!cur) {
+        oc_status_set(ls->st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
+        return OC_ERR_ALLOC;
+    }
+    ls->cur = cur;
+    int fresh = cov_seen_push(&ls->seen, &ls->n_seen, &ls->cap_seen, path);
+    if (fresh < 0)
+        return OC_ERR_ALLOC;
+    if (fresh > 0)
+        ls->cov->files_loaded++;
+    return OC_OK;
+}
+
+/* (SPRINT-26) one DA:<line>,<count> record: the only lcov record that
+ * carries BOTH a line anchor and a hit count. Returns OC_OK or the
+ * load-failing code (status set). */
+static oc_code lcov_da(oc_cov_file *cur, const char *val, size_t vlen, const char *src_name,
+                       size_t lineno, oc_status *st) {
+    if (!cur) {
+        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: DA before any SF:", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    char valbuf[64];
+    if (vlen == 0 || vlen >= sizeof(valbuf)) {
+        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA record", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    memcpy(valbuf, val, vlen);
+    valbuf[vlen] = '\0';
+    char *endp = NULL;
+    unsigned long ln = strtoul(valbuf, &endp, 10);
+    if (endp == valbuf || *endp != ',') {
+        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA line number", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    char *cnt = endp + 1;
+    long count = strtol(cnt, &endp, 10);
+    if (endp == cnt || (*endp != '\0' && *endp != ',')) {
+        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA count", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    if (ln < 1) {
+        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA line range", src_name,
+                      lineno);
+        return OC_ERR_USAGE;
+    }
+    uint32_t line32 = (uint32_t)ln;
+    if (!set_union(&cur->anchor, &cur->n_anchor, &cur->cap_anchor, &line32, 1))
+        return OC_ERR_ALLOC;
+    if (count > 0 && !set_union(&cur->covered, &cur->n_covered, &cur->cap_covered, &line32, 1))
+        return OC_ERR_ALLOC;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the end_of_record line: closes the open record; a close
+ * before any SF: is a malformed report. 1 closed, 0 not this line, -1
+ * malformed (status set). */
+static int lcov_end_record(const char *line, size_t linelen, const oc_cov_file *cur,
+                           const char *src_name, size_t lineno, oc_status *st) {
+    if (linelen != 13 || memcmp(line, "end_of_record", 13) != 0)
+        return 0;
+    if (!cur) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "lcov report '%s' line %zu: end_of_record before any SF:", src_name, lineno);
+        return -1;
+    }
+    return 1;
+}
+
+/* (SPRINT-26) the lcov record HEADER keys: TN precedes SF
+ * legitimately and DDA (the deleted-data marker) is a file-level
+ * cleanup note -- both always consumed. */
+static int lcov_is_header_key(const char *line, size_t klen) {
+    return (klen == 2 && memcmp(line, "TN", 2) == 0) || (klen == 3 && memcmp(line, "DDA", 3) == 0);
+}
+
+/* (SPRINT-26) the in-record data keys with no line-anchored hit model
+ * in v1 -- consumed, never fabricated. */
+static int lcov_is_data_key(const char *line, size_t klen) {
+    if (klen == 4)
+        return memcmp(line, "BRDA", 4) == 0 || memcmp(line, "FNDA", 4) == 0;
+    if (klen == 2)
+        return memcmp(line, "FN", 2) == 0 || memcmp(line, "LF", 2) == 0 ||
+               memcmp(line, "LH", 2) == 0;
+    return 0;
+}
+
+/* (SPRINT-26) the consumed-without-effect keys arm: a data key before
+ * any SF: fails the load (the contracted loud-failure list). 1
+ * consumed, 0 fall through to the blank-line/unknown check, -1
+ * malformed (status set). */
+static int lcov_consume_key(const char *line, size_t klen, const oc_cov_file *cur,
+                            const char *src_name, size_t lineno, oc_status *st) {
+    int is_header = lcov_is_header_key(line, klen);
+    int is_data = lcov_is_data_key(line, klen);
+    if (!is_header && !is_data)
+        return 0;
+    if (is_data && !cur) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "lcov report '%s' line %zu: record key before any SF:", src_name, lineno);
+        return -1;
+    }
+    return 1;
+}
+
+/* (SPRINT-26) one colon-keyed lcov line: SF joins the record, DA
+ * anchors one line, the consumed keys record nothing. Returns OC_OK
+ * (*consumed 1 = the caller continues, 0 = fall through) or the
+ * load-failing code (status set). */
+static oc_code lcov_key_line(lcov_scan *ls, int *consumed) {
+    *consumed = 0;
+    if (ls->klen == 2 && memcmp(ls->line, "SF", 2) == 0) {
+        *consumed = 1;
+        return lcov_sf(ls);
+    }
+    if (ls->klen == 2 && memcmp(ls->line, "DA", 2) == 0) {
+        *consumed = 1;
+        return lcov_da(ls->cur, ls->val, ls->vlen, ls->src_name, ls->lineno, ls->st);
+    }
+    int ck = lcov_consume_key(ls->line, ls->klen, ls->cur, ls->src_name, ls->lineno, ls->st);
+    if (ck < 0) {
+        *consumed = 1;
+        return OC_ERR_USAGE;
+    }
+    *consumed = ck;
+    return OC_OK;
+}
+
+/* (SPRINT-26) the trailing check of one lcov line: blank lines pass,
+ * anything else is not LCOV. 1 blank (the caller advances), -1 not an
+ * lcov record (status set). */
+static int lcov_blank_or_fail(const char *line, size_t linelen, const char *src_name, size_t lineno,
+                              oc_status *st) {
+    size_t s = 0;
+    while (s < linelen && (line[s] == ' ' || line[s] == '\t'))
+        s++;
+    if (s == linelen)
+        return 1;
+    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu is not an lcov record", src_name,
+                  lineno);
+    return -1;
+}
+
 static oc_code load_lcov(oc_coverage *cov, const char *data, const char *src_name, oc_status *st) {
     const char *p = data;
-    size_t lineno = 0;
-    /* one files_loaded per distinct SF record (the coverprofile
-     * distinct-path discipline; LSan: every strdup has one cleanup) */
-    char **seen = NULL;
-    size_t n_seen = 0, cap_seen = 0;
-    oc_cov_file *cur = NULL;
+    lcov_scan ls = {cov, NULL, NULL, 0, 0, src_name, 0, st, NULL, 0, 0, NULL};
     oc_code rc = OC_OK;
-    while (p && *p && rc == OC_OK) {
-        const char *eol = strchr(p, '\n');
-        size_t linelen = eol ? (size_t)(eol - p) : strlen(p);
-        if (linelen > 0 && p[linelen - 1] == '\r')
-            linelen--;
-        lineno++;
-        /* "end_of_record" closes the current record (no colon key); a
-         * close before any SF: is a malformed report */
-        if (linelen == 13 && memcmp(p, "end_of_record", 13) == 0) {
-            if (!cur) {
-                rc = OC_ERR_USAGE;
-                oc_status_set(st, OC_ERR_USAGE,
-                              "lcov report '%s' line %zu: end_of_record before any SF:", src_name,
-                              lineno);
-                break;
-            }
-            cur = NULL;
-            p = eol ? eol + 1 : NULL;
+    while (p && *p) {
+        size_t linelen = 0;
+        const char *line = cov_next_line(&p, &linelen);
+        ls.lineno++;
+        int endr = lcov_end_record(line, linelen, ls.cur, src_name, ls.lineno, st);
+        if (endr < 0) {
+            rc = OC_ERR_USAGE;
+            break;
+        }
+        if (endr > 0) {
+            ls.cur = NULL;
             continue;
         }
-        const char *colon = linelen >= 1 ? memchr(p, ':', linelen) : NULL;
+        const char *colon = linelen >= 1 ? memchr(line, ':', linelen) : NULL;
         if (colon) {
-            size_t klen = (size_t)(colon - p);
-            const char *val = colon + 1;
-            size_t vlen = linelen - klen - 1;
-            if (klen == 2 && memcmp(p, "SF", 2) == 0) {
-                char path[1024];
-                if (vlen == 0 || vlen >= sizeof(path)) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad SF path",
-                                  src_name, lineno);
-                    break;
-                }
-                memcpy(path, val, vlen);
-                path[vlen] = '\0';
-                cur = cov_entry(cov, path);
-                if (!cur) {
-                    rc = OC_ERR_ALLOC;
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                    break;
-                }
-                int fresh = 1;
-                for (size_t k = 0; k < n_seen; k++) {
-                    if (strcmp(seen[k], path) == 0) {
-                        fresh = 0;
-                        break;
-                    }
-                }
-                if (fresh) {
-                    if (n_seen == cap_seen) {
-                        size_t ncap = cap_seen ? cap_seen * 2 : 8;
-                        char **grown = (char **)realloc(seen, ncap * sizeof(*grown));
-                        if (!grown) {
-                            rc = OC_ERR_ALLOC;
-                            break;
-                        }
-                        seen = grown;
-                        cap_seen = ncap;
-                    }
-                    seen[n_seen] = strdup(path);
-                    if (!seen[n_seen]) {
-                        rc = OC_ERR_ALLOC;
-                        break;
-                    }
-                    n_seen++;
-                    cov->files_loaded++;
-                }
-                p = eol ? eol + 1 : NULL;
+            ls.line = line;
+            ls.klen = (size_t)(colon - line);
+            ls.val = colon + 1;
+            ls.vlen = linelen - ls.klen - 1;
+            int consumed = 0;
+            rc = lcov_key_line(&ls, &consumed);
+            if (rc != OC_OK)
+                break;
+            if (consumed)
                 continue;
-            }
-            if (klen == 2 && memcmp(p, "DA", 2) == 0) {
-                if (!cur) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE,
-                                  "lcov report '%s' line %zu: DA before any SF:", src_name, lineno);
-                    break;
-                }
-                /* DA:<line>,<count> */
-                char valbuf[64];
-                if (vlen == 0 || vlen >= sizeof(valbuf)) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA record",
-                                  src_name, lineno);
-                    break;
-                }
-                memcpy(valbuf, val, vlen);
-                valbuf[vlen] = '\0';
-                char *endp = NULL;
-                unsigned long ln = strtoul(valbuf, &endp, 10);
-                if (endp == valbuf || *endp != ',') {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA line number",
-                                  src_name, lineno);
-                    break;
-                }
-                char *cnt = endp + 1;
-                long count = strtol(cnt, &endp, 10);
-                if (endp == cnt || (*endp != '\0' && *endp != ',')) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA count",
-                                  src_name, lineno);
-                    break;
-                }
-                if (ln < 1) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu: bad DA line range",
-                                  src_name, lineno);
-                    break;
-                }
-                uint32_t line32 = (uint32_t)ln;
-                if (!set_union(&cur->anchor, &cur->n_anchor, &cur->cap_anchor, &line32, 1)) {
-                    rc = OC_ERR_ALLOC;
-                    break;
-                }
-                if (count > 0 &&
-                    !set_union(&cur->covered, &cur->n_covered, &cur->cap_covered, &line32, 1)) {
-                    rc = OC_ERR_ALLOC;
-                    break;
-                }
-                p = eol ? eol + 1 : NULL;
-                continue;
-            }
-            /* TN is the record HEADER (precedes SF legitimately) and DDA
-             * (the deleted-data marker) is a file-level cleanup note --
-             * both always consumed. FN/FNDA/BRDA/LF/LH carry no
-             * line-anchored hit model in v1 -- consumed when inside a
-             * record, malformed before any SF: (the contracted
-             * loud-failure list). Unknown keys record nothing (honest). */
-            int is_header =
-                (klen == 2 && memcmp(p, "TN", 2) == 0) || (klen == 3 && memcmp(p, "DDA", 3) == 0);
-            int is_data = (klen == 4 && memcmp(p, "BRDA", 4) == 0) ||
-                          (klen == 4 && memcmp(p, "FNDA", 4) == 0) ||
-                          (klen == 2 && (memcmp(p, "FN", 2) == 0 || memcmp(p, "LF", 2) == 0 ||
-                                         memcmp(p, "LH", 2) == 0));
-            if (is_header || is_data) {
-                if (is_data && !cur) {
-                    rc = OC_ERR_USAGE;
-                    oc_status_set(st, OC_ERR_USAGE,
-                                  "lcov report '%s' line %zu: record key before any SF:", src_name,
-                                  lineno);
-                    break;
-                }
-                p = eol ? eol + 1 : NULL;
-                continue;
-            }
         }
-        /* blank lines pass; anything else is not LCOV */
-        size_t s = 0;
-        while (s < linelen && (p[s] == ' ' || p[s] == '\t'))
-            s++;
-        if (s == linelen) {
-            p = eol ? eol + 1 : NULL;
-            continue;
+        int bf = lcov_blank_or_fail(line, linelen, src_name, ls.lineno, st);
+        if (bf < 0) {
+            rc = OC_ERR_USAGE;
+            break;
         }
-        rc = OC_ERR_USAGE;
-        oc_status_set(st, OC_ERR_USAGE, "lcov report '%s' line %zu is not an lcov record", src_name,
-                      lineno);
-        break;
     }
-    if (rc == OC_OK && cur) {
+    if (rc == OC_OK && ls.cur) {
         rc = OC_ERR_USAGE;
         oc_status_set(st, OC_ERR_USAGE,
                       "lcov report '%s' ends inside an open record (missing end_of_record)",
                       src_name);
     }
-    for (size_t k = 0; k < n_seen; k++)
-        free(seen[k]);
-    free(seen);
+    free_seen_set(ls.seen, ls.n_seen);
     return rc;
 }
 
-static int looks_like_lcov(const char *data, size_t len) {
-    /* first non-blank line starts with "TN:" or "SF:" */
+/* (SPRINT-26) the first non-blank line of a text report (the sniffer
+ * window for looks_like_lcov / looks_like_go_coverprofile): the
+ * trimmed [line, line+*out_len) span, NULL when the data carries no
+ * non-blank line. */
+static const char *cov_first_line(const char *data, size_t len, size_t *out_len) {
     size_t i = 0;
     while (i < len) {
         size_t eol = i;
@@ -1081,16 +1392,19 @@ static int looks_like_lcov(const char *data, size_t len) {
         while (s < eol && (data[s] == ' ' || data[s] == '\t' || data[s] == '\r'))
             s++;
         if (eol > s) {
-            size_t lead = eol - s;
-            if (lead >= 3 && memcmp(data + s, "SF:", 3) == 0)
-                return 1;
-            if (lead >= 3 && memcmp(data + s, "TN:", 3) == 0)
-                return 1;
-            return 0;
+            *out_len = eol - s;
+            return data + s;
         }
         i = eol + 1;
     }
-    return 0;
+    return NULL;
+}
+
+static int looks_like_lcov(const char *data, size_t len) {
+    /* first non-blank line starts with "TN:" or "SF:" */
+    size_t lead = 0;
+    const char *line = cov_first_line(data, len, &lead);
+    return line && lead >= 3 && (memcmp(line, "SF:", 3) == 0 || memcmp(line, "TN:", 3) == 0);
 }
 
 static char *xml_strip_comments_cov(oc_arena *a, const char *data, size_t n) {
@@ -1114,18 +1428,6 @@ static char *xml_strip_comments_cov(oc_arena *a, const char *data, size_t n) {
 
 /* Value of attr="..." inside the element text starting at s (bounded by
  * the element's '>'); NULL when absent. */
-static char *xml_attr_cov(oc_arena *a, const char *s, const char *attr) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "%s=\"", attr);
-    const char *p = strstr(s, pat);
-    if (!p)
-        return NULL;
-    p += strlen(pat);
-    const char *q = strchr(p, '"');
-    if (!q || q == p)
-        return NULL;
-    return oc_arena_strndup(a, p, (size_t)(q - p));
-}
 
 /* ------------------------------------------------------ SimpleCov ---- */
 
@@ -1154,94 +1456,141 @@ static int looks_like_simplecov(const oc_json *root) {
     return 0;
 }
 
+/* (SPRINT-26) one SimpleCov suite entry: the object + coverage-object
+ * shape (fail loud with the suite key named; the display fallback is
+ * "?"). Returns the coverage object, or NULL (status set). */
+static const oc_json *simplecov_suite(oc_status *st, const oc_json *root, size_t i,
+                                      const char *src_name) {
+    const oc_json *suite = root->vals[i];
+    if (!suite || suite->type != OC_JSON_OBJ) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "simplecov resultset '%s': suite '%s' is not an "
+                      "object (not a SimpleCov resultset?)",
+                      src_name, root->keys[i] ? root->keys[i] : "?");
+        return NULL;
+    }
+    const oc_json *coverage = oc_json_get(suite, "coverage");
+    if (!coverage || coverage->type != OC_JSON_OBJ) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "simplecov resultset '%s': suite '%s' carries no coverage object", src_name,
+                      root->keys[i] ? root->keys[i] : "?");
+        return NULL;
+    }
+    return coverage;
+}
+
+/* (SPRINT-26) one SimpleCov file entry: the object + lines-array shape
+ * (fail loud with the suite key AS STORED -- no display fallback, the
+ * pre-split behavior). Returns the lines array, or NULL (status
+ * set). */
+static const oc_json *simplecov_lines(oc_status *st, const char *skey, const char *src_name,
+                                      const oc_json *coverage, size_t j) {
+    const oc_json *entry = coverage->vals[j];
+    const char *fkey = coverage->keys[j] ? coverage->keys[j] : "?";
+    if (!entry || entry->type != OC_JSON_OBJ) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "simplecov resultset '%s': suite '%s' file '%s' entry is not an "
+                      "object",
+                      src_name, skey, fkey);
+        return NULL;
+    }
+    const oc_json *lines = oc_json_get(entry, "lines");
+    if (!lines || lines->type != OC_JSON_ARR) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "simplecov resultset '%s': suite '%s' file '%s' carries no lines "
+                      "array",
+                      src_name, skey, fkey);
+        return NULL;
+    }
+    return lines;
+}
+
+/* (SPRINT-26) pass 1: validate every element (numeric or null) and
+ * count the anchors and the covered. Returns OC_OK or OC_ERR_USAGE
+ * (status set). */
+static oc_code simplecov_count(const oc_json *lines, const char *fkey, const char *skey,
+                               const char *src_name, oc_status *st, size_t *na, size_t *ncl) {
+    *na = 0;
+    *ncl = 0;
+    for (size_t k = 0; k < lines->n_items; k++) {
+        const oc_json *v = lines->items[k];
+        if (!v || v->type == OC_JSON_NULL)
+            continue; /* not-relevant line: not an anchor */
+        if (v->type != OC_JSON_NUM) {
+            oc_status_set(st, OC_ERR_USAGE,
+                          "simplecov resultset '%s': suite '%s' file '%s' line %zu is "
+                          "neither a hit count nor null",
+                          src_name, skey, fkey, k + 1);
+            return OC_ERR_USAGE;
+        }
+        (*na)++;
+        if (v->number > 0)
+            (*ncl)++;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) one SimpleCov file: the two passes and the entry join
+ * (anchors and covered unioned into the coverage table). Returns OC_OK
+ * or the failure (status set). */
+static oc_code simplecov_file(oc_coverage *cov, oc_status *st, const oc_json *lines,
+                              const char *fkey, const char *skey, const char *src_name) {
+    size_t na = 0, ncl = 0;
+    oc_code rc = simplecov_count(lines, fkey, skey, src_name, st, &na, &ncl);
+    if (rc != OC_OK)
+        return rc;
+    /* pass 2: fill the anchors (line = index + 1) */
+    uint32_t *al = (uint32_t *)malloc((na ? na : 1) * sizeof(uint32_t));
+    uint32_t *cl = (uint32_t *)malloc((ncl ? ncl : 1) * sizeof(uint32_t));
+    if (!al || !cl) {
+        free(al);
+        free(cl);
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory composing SimpleCov coverage");
+        return OC_ERR_ALLOC;
+    }
+    size_t w1 = 0, w2 = 0;
+    for (size_t k = 0; k < lines->n_items; k++) {
+        const oc_json *v = lines->items[k];
+        if (!v || v->type != OC_JSON_NUM)
+            continue;
+        uint32_t ln = (uint32_t)(k + 1);
+        al[w1++] = ln;
+        if (v->number > 0)
+            cl[w2++] = ln;
+    }
+    oc_cov_file *e = cov_entry(cov, fkey);
+    if (!e) {
+        free(al);
+        free(cl);
+        oc_status_set(st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
+        return OC_ERR_ALLOC;
+    }
+    int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, al, na) &&
+             set_union(&e->covered, &e->n_covered, &e->cap_covered, cl, ncl);
+    free(al);
+    free(cl);
+    if (!ok) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning coverage lines");
+        return OC_ERR_ALLOC;
+    }
+    cov->files_loaded++;
+    return OC_OK;
+}
+
 static oc_code load_simplecov(oc_coverage *cov, const oc_json *root, const char *src_name,
                               oc_status *st) {
     for (size_t i = 0; i < root->n_fields; i++) {
-        const oc_json *suite = root->vals[i];
-        if (!suite || suite->type != OC_JSON_OBJ) {
-            oc_status_set(st, OC_ERR_USAGE,
-                          "simplecov resultset '%s': suite '%s' is not an "
-                          "object (not a SimpleCov resultset?)",
-                          src_name, root->keys[i] ? root->keys[i] : "?");
+        const oc_json *coverage = simplecov_suite(st, root, i, src_name);
+        if (!coverage)
             return OC_ERR_USAGE;
-        }
-        const oc_json *coverage = oc_json_get(suite, "coverage");
-        if (!coverage || coverage->type != OC_JSON_OBJ) {
-            oc_status_set(st, OC_ERR_USAGE,
-                          "simplecov resultset '%s': suite '%s' carries no coverage object",
-                          src_name, root->keys[i] ? root->keys[i] : "?");
-            return OC_ERR_USAGE;
-        }
         for (size_t j = 0; j < coverage->n_fields; j++) {
-            const oc_json *entry = coverage->vals[j];
-            const char *fkey = coverage->keys[j] ? coverage->keys[j] : "?";
-            if (!entry || entry->type != OC_JSON_OBJ) {
-                oc_status_set(st, OC_ERR_USAGE,
-                              "simplecov resultset '%s': suite '%s' file '%s' entry is not an "
-                              "object",
-                              src_name, root->keys[i], fkey);
+            const oc_json *lines = simplecov_lines(st, root->keys[i], src_name, coverage, j);
+            if (!lines)
                 return OC_ERR_USAGE;
-            }
-            const oc_json *lines = oc_json_get(entry, "lines");
-            if (!lines || lines->type != OC_JSON_ARR) {
-                oc_status_set(st, OC_ERR_USAGE,
-                              "simplecov resultset '%s': suite '%s' file '%s' carries no lines "
-                              "array",
-                              src_name, root->keys[i], fkey);
-                return OC_ERR_USAGE;
-            }
-            /* pass 1: validate every element (numeric or null) and count */
-            size_t na = 0, ncl = 0;
-            for (size_t k = 0; k < lines->n_items; k++) {
-                const oc_json *v = lines->items[k];
-                if (!v || v->type == OC_JSON_NULL)
-                    continue; /* not-relevant line: not an anchor */
-                if (v->type != OC_JSON_NUM) {
-                    oc_status_set(st, OC_ERR_USAGE,
-                                  "simplecov resultset '%s': suite '%s' file '%s' line %zu is "
-                                  "neither a hit count nor null",
-                                  src_name, root->keys[i], fkey, k + 1);
-                    return OC_ERR_USAGE;
-                }
-                na++;
-                if (v->number > 0)
-                    ncl++;
-            }
-            /* pass 2: fill the anchors (line = index + 1) */
-            uint32_t *al = (uint32_t *)malloc((na ? na : 1) * sizeof(uint32_t));
-            uint32_t *cl = (uint32_t *)malloc((ncl ? ncl : 1) * sizeof(uint32_t));
-            if (!al || !cl) {
-                free(al);
-                free(cl);
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory composing SimpleCov coverage");
-                return OC_ERR_ALLOC;
-            }
-            size_t w1 = 0, w2 = 0;
-            for (size_t k = 0; k < lines->n_items; k++) {
-                const oc_json *v = lines->items[k];
-                if (!v || v->type != OC_JSON_NUM)
-                    continue;
-                uint32_t ln = (uint32_t)(k + 1);
-                al[w1++] = ln;
-                if (v->number > 0)
-                    cl[w2++] = ln;
-            }
-            oc_cov_file *e = cov_entry(cov, fkey);
-            if (!e) {
-                free(al);
-                free(cl);
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                return OC_ERR_ALLOC;
-            }
-            int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, al, na) &&
-                     set_union(&e->covered, &e->n_covered, &e->cap_covered, cl, ncl);
-            free(al);
-            free(cl);
-            if (!ok) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning coverage lines");
-                return OC_ERR_ALLOC;
-            }
-            cov->files_loaded++;
+            oc_code rc = simplecov_file(cov, st, lines, coverage->keys[j] ? coverage->keys[j] : "?",
+                                        root->keys[i], src_name);
+            if (rc != OC_OK)
+                return rc;
         }
     }
     return OC_OK;
@@ -1258,13 +1607,138 @@ static oc_code load_simplecov(oc_coverage *cov, const oc_json *root, const char 
  * through the standard exact-then-unique-suffix rule. Comments are
  * stripped first; a malformed <line> record fails loud (never compose
  * silently). */
-static oc_code load_cobertura(oc_coverage *cov, const char *data, size_t len, const char *src_name,
-                              oc_arena *a, oc_status *st) {
-    char *buf = xml_strip_comments_cov(a, data, len);
-    if (!buf) {
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory storing Cobertura buffer");
+/* (SPRINT-26) advance past the element's '>' (or step when the tag is
+ * unterminated). */
+static const char *xml_skip_elem(const char *p, size_t step) {
+    const char *gt = strchr(p, '>');
+    return gt ? gt + 1 : p + step;
+}
+
+/* (SPRINT-26) the shared current-file setter of the two XML line-record
+ * readers (Cobertura <class filename=...>, Clover <file name=...>):
+ * copy the bounded name, count the entry. Returns 1 ok, -1 over-long
+ * name (status set, fail loud). */
+static int xml_reader_set_file(oc_coverage *cov, oc_status *st, const char *src_name,
+                               const char *label, const char *what, char *fn, char *cur_file,
+                               size_t cap) {
+    if (!(fn && fn[0]))
+        return 1;
+    if (snprintf(cur_file, cap, "%s", fn) >= (int)cap) {
+        oc_status_set(st, OC_ERR_USAGE, "%s report '%s': %s too long", label, src_name, what);
+        return -1;
+    }
+    cov->files_loaded++; /* one entry per <class>/<file> element */
+    return 1;
+}
+
+/* (SPRINT-26) the shared <line>-record tail of the two line-record XML
+ * readers (Cobertura number/hits, Clover num/count): the numeric
+ * validation fails loud (message text reconstructed from the reader
+ * label and its attribute names -- the stored message is identical to
+ * the pre-split strings), the entry join, the anchor union and the
+ * covered union. Returns OC_OK or the failure (status set). */
+static oc_code xml_line_record(oc_coverage *cov, oc_status *st, const char *src_name,
+                               const char *label, const char *numattr, const char *cntattr,
+                               char *num, char *hits, const char *cur_file) {
+    if (!num) {
+        oc_status_set(st, OC_ERR_USAGE, "%s report '%s': a <line> record without %s", label,
+                      src_name, numattr);
+        return OC_ERR_USAGE;
+    }
+    char *end = NULL;
+    long line_no = strtol(num, &end, 10);
+    if (end == num || *end != '\0' || line_no < 1) {
+        oc_status_set(st, OC_ERR_USAGE, "%s report '%s': malformed %s '%s'", label, src_name,
+                      numattr, num);
+        return OC_ERR_USAGE;
+    }
+    long hit_cnt = hits ? strtol(hits, &end, 10) : 0;
+    if (hits && (end == hits || *end != '\0')) {
+        oc_status_set(st, OC_ERR_USAGE, "%s report '%s': malformed %s '%s'", label, src_name,
+                      cntattr, hits);
+        return OC_ERR_USAGE;
+    }
+    oc_cov_file *e = cov_entry(cov, cur_file);
+    if (!e) {
+        oc_status_set(st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
         return OC_ERR_ALLOC;
     }
+    uint32_t ln = (uint32_t)line_no;
+    int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, &ln, 1);
+    if (ok && hit_cnt > 0)
+        ok = set_union(&e->covered, &e->n_covered, &e->cap_covered, &ln, 1);
+    if (!ok) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning %s lines", label);
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the tag-name match with the element boundary (the next
+ * byte must be the element close or a space). (SPRINT-27 W1: the
+ * unused plain-boundary variant removed -- it broke the -Werror gate.) */
+static int xml_tag_is_sp(const char *p, const char *name, size_t nl) {
+    return strncmp(p, name, nl) == 0 && (p[nl] == ' ' || p[nl] == '/' || p[nl] == '>');
+}
+
+/* (SPRINT-26) the shared <line>-record arm of the two line-record XML
+ * readers: the attribute pair, the outside-a-class/file honest skip,
+ * the record, the advance. Returns the cursor after the record, or
+ * NULL on failure (status set). */
+static const char *xml_reader_line_arm(oc_coverage *cov, oc_arena *a, oc_status *st,
+                                       const char *src_name, const char *label, const char *numattr,
+                                       const char *cntattr, const char *p, const char *cur_file) {
+    const char *gt = strchr(p, '>');
+    if (!gt)
+        gt = p + 4;
+    if (cur_file[0] == '\0')
+        return gt + 1; /* the reader does not recognize this shape --
+                        * skip it honestly (recorded in the contract) */
+    char *num = xml_attr_cov(a, p, numattr);
+    char *cnt = xml_attr_cov(a, p, cntattr);
+    if (xml_line_record(cov, st, src_name, label, numattr, cntattr, num, cnt, cur_file) != OC_OK)
+        return NULL;
+    return gt + 1;
+}
+
+/* (SPRINT-26) the shared scanner of the two line-record XML readers:
+ * Cobertura (<class filename=...> / </class> / <line number hits>) and
+ * Clover (<file name=...> / </file> / <line num count>) are the same
+ * bounded walk with different spellings. The line records outside a
+ * file element are skipped honestly; every record fails loud on
+ * malformed numbers. Returns OC_OK or the failure (status set). */
+/* (SPRINT-27 W6) the reader's grammar and its run bundle, two structs
+ * instead of fourteen threaded parameters (the OC023 self-scan
+ * finding): cfg is the per-reader spelling (Cobertura vs Clover), run
+ * is the report input and the engine handles. */
+typedef struct xml_reader_cfg {
+    const char *label;
+    const char *root;
+    size_t nl;
+    size_t open_step;
+    const char *fileattr;
+    const char *what;
+    const char *numattr;
+    const char *cntattr;
+} xml_reader_cfg;
+
+typedef struct xml_reader_run {
+    oc_coverage *cov;
+    oc_arena *a;
+    oc_status *st;
+    const char *data;
+    size_t len;
+    const char *src_name;
+} xml_reader_run;
+
+static oc_code xml_line_reader_scan(const xml_reader_run *run, const xml_reader_cfg *cfg) {
+    char *buf = xml_strip_comments_cov(run->a, run->data, run->len);
+    if (!buf) {
+        oc_status_set(run->st, OC_ERR_ALLOC, "out of memory storing %s buffer", cfg->label);
+        return OC_ERR_ALLOC;
+    }
+    char close[16];
+    snprintf(close, sizeof(close), "/%s", cfg->root);
     char cur_file[800] = "";
     const char *p = buf;
     while (*p) {
@@ -1272,70 +1746,35 @@ static oc_code load_cobertura(oc_coverage *cov, const char *data, size_t len, co
         if (!lt)
             break;
         p = lt + 1;
-        if (strncmp(p, "class", 5) == 0 && (p[5] == ' ' || p[5] == '>')) {
-            char *fn = xml_attr_cov(a, p, "filename");
-            if (fn && fn[0]) {
-                if (snprintf(cur_file, sizeof(cur_file), "%s", fn) >= (int)sizeof(cur_file)) {
-                    oc_status_set(st, OC_ERR_USAGE,
-                                  "Cobertura report '%s': class filename too long", src_name);
-                    return OC_ERR_USAGE;
-                }
-                cov->files_loaded++; /* one entry per class element */
-            }
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 5;
-        } else if (strncmp(p, "/class", 6) == 0) {
+        if (strncmp(p, cfg->root, cfg->nl) == 0 && (p[cfg->nl] == ' ' || p[cfg->nl] == '>')) {
+            char *fn = xml_attr_cov(run->a, p, cfg->fileattr);
+            if (xml_reader_set_file(run->cov, run->st, run->src_name, cfg->label, cfg->what, fn,
+                                    cur_file, sizeof(cur_file)) < 0)
+                return OC_ERR_USAGE;
+            p = xml_skip_elem(p, cfg->open_step);
+        } else if (strncmp(p, close, cfg->nl + 1) == 0) {
             cur_file[0] = '\0';
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 6;
+            p = xml_skip_elem(p, cfg->nl + 1);
         } else if (strncmp(p, "line", 4) == 0 && (p[4] == ' ' || p[4] == '>' || p[4] == '/')) {
-            const char *gt = strchr(p, '>');
-            if (!gt)
-                gt = p + 4;
-            if (cur_file[0] == '\0') {
-                /* line record outside a class: the reader does not
-                 * recognize this shape -- skip it honestly (recorded
-                 * in the contract) */
-                p = gt + 1;
-                continue;
-            }
-            char *num = xml_attr_cov(a, p, "number");
-            char *hits = xml_attr_cov(a, p, "hits");
-            if (!num) {
-                oc_status_set(st, OC_ERR_USAGE,
-                              "Cobertura report '%s': a <line> record without number", src_name);
-                return OC_ERR_USAGE;
-            }
-            char *end = NULL;
-            long line_no = strtol(num, &end, 10);
-            if (end == num || *end != '\0' || line_no < 1) {
-                oc_status_set(st, OC_ERR_USAGE, "Cobertura report '%s': malformed number '%s'",
-                              src_name, num);
-                return OC_ERR_USAGE;
-            }
-            long hit_cnt = hits ? strtol(hits, &end, 10) : 0;
-            if (hits && (end == hits || *end != '\0')) {
-                oc_status_set(st, OC_ERR_USAGE, "Cobertura report '%s': malformed hits '%s'",
-                              src_name, hits);
-                return OC_ERR_USAGE;
-            }
-            oc_cov_file *e = cov_entry(cov, cur_file);
-            if (!e) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                return OC_ERR_ALLOC;
-            }
-            uint32_t ln = (uint32_t)line_no;
-            int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, &ln, 1);
-            if (ok && hit_cnt > 0)
-                ok = set_union(&e->covered, &e->n_covered, &e->cap_covered, &ln, 1);
-            if (!ok) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning Cobertura lines");
-                return OC_ERR_ALLOC;
-            }
-            p = gt + 1;
+            const char *next =
+                xml_reader_line_arm(run->cov, run->a, run->st, run->src_name, cfg->label,
+                                    cfg->numattr, cfg->cntattr, p, cur_file);
+            if (!next)
+                return run->st->code;
+            p = next;
         } else {
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 1;
+            p = xml_skip_elem(p, 1);
         }
     }
     return OC_OK;
+}
+
+static oc_code load_cobertura(oc_coverage *cov, const char *data, size_t len, const char *src_name,
+                              oc_arena *a, oc_status *st) {
+    xml_reader_run run = {cov, a, st, data, len, src_name};
+    xml_reader_cfg cfg = {"Cobertura", "class",          5,        5,
+                          "filename",  "class filename", "number", "hits"};
+    return xml_line_reader_scan(&run, &cfg);
 }
 
 /* ---------------------------------------------------- Clover (PHP) ---- */
@@ -1346,6 +1785,21 @@ static oc_code load_cobertura(oc_coverage *cov, const char *data, size_t len, co
  * <class filename=...> records and never a <file name= element, so the
  * sniff is exact; comments are stripped first so a commented-out block
  * cannot flip the sniff. */
+/* (SPRINT-26) one Clover-signature tag scan: the attribute prefix
+ * (with the trailing '=') found inside the tag's bounded text sets
+ * *saw. The scan starts five bytes into the tag (past "<file"/"<line").
+ * Returns the index to continue from (past '>' when the tag is
+ * terminated, len otherwise). */
+static size_t clover_sig_tag(const char *data, size_t len, size_t i, const char *attr, size_t al,
+                             int *saw) {
+    const char *gt = memchr(data + i, '>', len - i);
+    const char *end = gt ? gt : data + len;
+    for (const char *q = data + i + 5; q + al <= end; q++)
+        if (memcmp(q, attr, al) == 0)
+            *saw = 1;
+    return gt ? (size_t)(gt - data) + 1 : len;
+}
+
 static int looks_like_clover(const char *data, size_t len) {
     size_t i = 0;
     int saw_file_name = 0, saw_line_num = 0;
@@ -1355,27 +1809,11 @@ static int looks_like_clover(const char *data, size_t len) {
             continue;
         }
         if (i + 6 <= len && memcmp(data + i, "<file ", 6) == 0) {
-            const char *gt = memchr(data + i, '>', len - i);
-            const char *end = gt ? gt : data + len;
-            for (const char *q = data + i + 5; q + 6 <= end; q++)
-                if (memcmp(q, "name=\"", 6) == 0)
-                    saw_file_name = 1;
-            if (gt)
-                i = (size_t)(gt - data) + 1;
-            else
-                i = len;
+            i = clover_sig_tag(data, len, i, "name=\"", 6, &saw_file_name);
             continue;
         }
         if (i + 6 <= len && memcmp(data + i, "<line ", 6) == 0) {
-            const char *gt = memchr(data + i, '>', len - i);
-            const char *end = gt ? gt : data + len;
-            for (const char *q = data + i + 5; q + 5 <= end; q++)
-                if (memcmp(q, "num=\"", 5) == 0)
-                    saw_line_num = 1;
-            if (gt)
-                i = (size_t)(gt - data) + 1;
-            else
-                i = len;
+            i = clover_sig_tag(data, len, i, "num=\"", 5, &saw_line_num);
             continue;
         }
         i++;
@@ -1395,82 +1833,9 @@ static int looks_like_clover(const char *data, size_t len) {
  * the shared <coverage> root. */
 static oc_code load_clover(oc_coverage *cov, const char *data, size_t len, const char *src_name,
                            oc_arena *a, oc_status *st) {
-    char *buf = xml_strip_comments_cov(a, data, len);
-    if (!buf) {
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory storing Clover buffer");
-        return OC_ERR_ALLOC;
-    }
-    char cur_file[800] = "";
-    const char *p = buf;
-    while (*p) {
-        const char *lt = strchr(p, '<');
-        if (!lt)
-            break;
-        p = lt + 1;
-        if (strncmp(p, "file ", 5) == 0 || strncmp(p, "file>", 5) == 0) {
-            char *fn = xml_attr_cov(a, p, "name");
-            if (fn && fn[0]) {
-                if (snprintf(cur_file, sizeof(cur_file), "%s", fn) >= (int)sizeof(cur_file)) {
-                    oc_status_set(st, OC_ERR_USAGE, "Clover report '%s': file name too long",
-                                  src_name);
-                    return OC_ERR_USAGE;
-                }
-                cov->files_loaded++; /* one entry per file element */
-            }
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 5;
-        } else if (strncmp(p, "/file", 5) == 0) {
-            cur_file[0] = '\0';
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 5;
-        } else if (strncmp(p, "line", 4) == 0 && (p[4] == ' ' || p[4] == '>' || p[4] == '/')) {
-            const char *gt = strchr(p, '>');
-            if (!gt)
-                gt = p + 4;
-            if (cur_file[0] == '\0') {
-                /* line record outside a file: the reader does not
-                 * recognize this shape -- skip it honestly (recorded
-                 * in the contract) */
-                p = gt + 1;
-                continue;
-            }
-            char *num = xml_attr_cov(a, p, "num");
-            char *cnt = xml_attr_cov(a, p, "count");
-            if (!num) {
-                oc_status_set(st, OC_ERR_USAGE, "Clover report '%s': a <line> record without num",
-                              src_name);
-                return OC_ERR_USAGE;
-            }
-            char *end = NULL;
-            long line_no = strtol(num, &end, 10);
-            if (end == num || *end != '\0' || line_no < 1) {
-                oc_status_set(st, OC_ERR_USAGE, "Clover report '%s': malformed num '%s'", src_name,
-                              num);
-                return OC_ERR_USAGE;
-            }
-            long hit_cnt = cnt ? strtol(cnt, &end, 10) : 0;
-            if (cnt && (end == cnt || *end != '\0')) {
-                oc_status_set(st, OC_ERR_USAGE, "Clover report '%s': malformed count '%s'",
-                              src_name, cnt);
-                return OC_ERR_USAGE;
-            }
-            oc_cov_file *e = cov_entry(cov, cur_file);
-            if (!e) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                return OC_ERR_ALLOC;
-            }
-            uint32_t ln = (uint32_t)line_no;
-            int ok = set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, &ln, 1);
-            if (ok && hit_cnt > 0)
-                ok = set_union(&e->covered, &e->n_covered, &e->cap_covered, &ln, 1);
-            if (!ok) {
-                oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning Clover lines");
-                return OC_ERR_ALLOC;
-            }
-            p = gt + 1;
-        } else {
-            p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 1;
-        }
-    }
-    return OC_OK;
+    xml_reader_run run = {cov, a, st, data, len, src_name};
+    xml_reader_cfg cfg = {"Clover", "file", 4, 5, "name", "file name", "num", "count"};
+    return xml_line_reader_scan(&run, &cfg);
 }
 
 /* ---------------------------------------------------- OpenCover ------ */
@@ -1485,6 +1850,141 @@ static oc_code load_clover(oc_coverage *cov, const char *data, size_t len, const
  * exact-then-unique-suffix rule; a record whose fileid names no known
  * file records nothing (honest). Comments are stripped first; a
  * malformed record fails loud (never compose silently). */
+/* (SPRINT-26) the OpenCover join table: <File uid fullPath> entries
+ * (the join target of every <SequencePoint> record). */
+typedef struct {
+    long uid;
+    const char *path;
+} ocf;
+
+/* (SPRINT-26) one <File uid fullPath> element: the join-table entry
+ * (the table grows by doubling). A malformed or partial element
+ * records nothing (honest). Returns 1 ok, -1 failure (status set). */
+static int opencover_file_add(oc_coverage *cov, oc_status *st, char *uid, char *full, ocf **ftab,
+                              size_t *n_f, size_t *cap_f) {
+    if (!(uid && full && uid[0] && full[0]))
+        return 1;
+    char *end = NULL;
+    long u = strtol(uid, &end, 10);
+    if (!(end != uid && *end == '\0' && u >= 0))
+        return 1;
+    if (*n_f == *cap_f) {
+        size_t ncap = *cap_f * 2;
+        ocf *grown = (ocf *)realloc(*ftab, ncap * sizeof(ocf));
+        if (!grown) {
+            oc_status_set(st, OC_ERR_ALLOC, "out of memory storing OpenCover file table");
+            return -1;
+        }
+        *ftab = grown;
+        *cap_f = ncap;
+    }
+    (*ftab)[*n_f].uid = u;
+    (*ftab)[*n_f].path = strdup(full);
+    if (!(*ftab)[*n_f].path) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory storing OpenCover file path");
+        return -1;
+    }
+    (*n_f)++;
+    cov->files_loaded++; /* one entry per <File> element */
+    return 1;
+}
+
+/* (SPRINT-26) the SequencePoint numeric validations (fail loud, the
+ * pre-split messages verbatim). Returns OC_OK or the failure (status
+ * set). */
+static oc_code opencover_seq_nums(oc_status *st, const char *src_name, const char *sl,
+                                  const char *el, const char *vc, long *start_l, long *end_l,
+                                  long *hits) {
+    char *end = NULL;
+    *start_l = strtol(sl, &end, 10);
+    if (end == sl || *end != '\0' || *start_l < 1) {
+        oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed sl '%s'", src_name, sl);
+        return OC_ERR_USAGE;
+    }
+    *end_l = strtol(el, &end, 10);
+    if (end == el || *end != '\0' || *end_l < *start_l) {
+        oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed el '%s'", src_name, el);
+        return OC_ERR_USAGE;
+    }
+    *hits = strtol(vc, &end, 10);
+    if (end == vc || *end != '\0') {
+        oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed vc '%s'", src_name, vc);
+        return OC_ERR_USAGE;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) the fileid join through the table; a malformed fileid or
+ * an unknown uid names no known file (NULL -- records nothing,
+ * honest). */
+static const char *opencover_fileid_path(const ocf *ftab, size_t n_f, const char *fid) {
+    char *end = NULL;
+    long u = strtol(fid, &end, 10);
+    if (end == fid || *end != '\0')
+        return NULL;
+    for (size_t k = 0; k < n_f; k++) {
+        if (ftab[k].uid == u)
+            return ftab[k].path;
+    }
+    return NULL;
+}
+
+/* (SPRINT-26) the SequencePoint span: the INCLUSIVE sl..el lines are
+ * the anchor set (a sequence point IS the statement unit OpenCover
+ * measures), covered when vc > 0. Returns OC_OK or the failure (status
+ * set). */
+static oc_code opencover_seq_union(oc_status *st, const char *src_name, oc_cov_file *e,
+                                   long start_l, long end_l, long hits) {
+    uint32_t lines[256];
+    size_t span = (size_t)(end_l - start_l + 1);
+    if (span > 256) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "OpenCover report '%s': a <SequencePoint> spanning more "
+                      "than 256 lines",
+                      src_name);
+        return OC_ERR_USAGE;
+    }
+    for (size_t l = 0; l < span; l++)
+        lines[l] = (uint32_t)(start_l + (long)l);
+    if (!set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, lines, span)) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning OpenCover lines");
+        return OC_ERR_ALLOC;
+    }
+    if (hits > 0 && !set_union(&e->covered, &e->n_covered, &e->cap_covered, lines, span)) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning OpenCover lines");
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
+/* (SPRINT-26) one <SequencePoint> element: the record validation fails
+ * loud, the fileid joins through the table (an unknown fileid records
+ * NOTHING, honest), the span joins the entry. Returns OC_OK or the
+ * failure (status set). */
+static oc_code opencover_seqpoint(oc_coverage *cov, oc_status *st, const char *src_name,
+                                  const ocf *ftab, size_t n_f, char *vc, char *sl, char *el,
+                                  char *fid) {
+    if (!sl || !vc || !el || !fid) {
+        oc_status_set(st, OC_ERR_USAGE,
+                      "OpenCover report '%s': a <SequencePoint> without "
+                      "vc/sl/el/fileid",
+                      src_name);
+        return OC_ERR_USAGE;
+    }
+    long start_l = 0, end_l = 0, hits = 0;
+    if (opencover_seq_nums(st, src_name, sl, el, vc, &start_l, &end_l, &hits) != OC_OK)
+        return st->code;
+    const char *fpath = opencover_fileid_path(ftab, n_f, fid);
+    if (!fpath)
+        return OC_OK; /* fileid naming no known file: records nothing, honest */
+    oc_cov_file *e = cov_entry(cov, fpath);
+    if (!e) {
+        oc_status_set(st, OC_ERR_ALLOC, MSG_OUT_MEMORY_STORING_COVERAGE_ENTRY);
+        return OC_ERR_ALLOC;
+    }
+    return opencover_seq_union(st, src_name, e, start_l, end_l, hits);
+}
+
 static oc_code load_opencover(oc_coverage *cov, const char *data, size_t len, const char *src_name,
                               oc_arena *a, oc_status *st) {
     char *buf = xml_strip_comments_cov(a, data, len);
@@ -1493,10 +1993,6 @@ static oc_code load_opencover(oc_coverage *cov, const char *data, size_t len, co
         return OC_ERR_ALLOC;
     }
     /* file table: uid -> fullPath (the join target of every record) */
-    typedef struct {
-        long uid;
-        const char *path;
-    } ocf;
     size_t cap_f = 32, n_f = 0;
     ocf *ftab = (ocf *)malloc(cap_f * sizeof(ocf));
     if (!ftab) {
@@ -1510,123 +2006,21 @@ static oc_code load_opencover(oc_coverage *cov, const char *data, size_t len, co
         if (!lt)
             break;
         p = lt + 1;
-        if (strncmp(p, "File", 4) == 0 && (p[4] == ' ' || p[4] == '/' || p[4] == '>')) {
+        if (xml_tag_is_sp(p, "File", 4)) {
             const char *gt = strchr(p, '>');
             if (!gt)
                 gt = p + 4;
-            char *uid = xml_attr_cov(a, p, "uid");
-            char *full = xml_attr_cov(a, p, "fullPath");
-            if (uid && full && uid[0] && full[0]) {
-                char *end = NULL;
-                long u = strtol(uid, &end, 10);
-                if (end != uid && *end == '\0' && u >= 0) {
-                    if (n_f == cap_f) {
-                        size_t ncap = cap_f * 2;
-                        ocf *grown = (ocf *)realloc(ftab, ncap * sizeof(ocf));
-                        if (!grown) {
-                            oc_status_set(st, OC_ERR_ALLOC,
-                                          "out of memory storing OpenCover file table");
-                            rc = OC_ERR_ALLOC;
-                            break;
-                        }
-                        ftab = grown;
-                        cap_f = ncap;
-                    }
-                    ftab[n_f].uid = u;
-                    ftab[n_f].path = strdup(full);
-                    if (!ftab[n_f].path) {
-                        oc_status_set(st, OC_ERR_ALLOC,
-                                      "out of memory storing OpenCover file path");
-                        rc = OC_ERR_ALLOC;
-                        break;
-                    }
-                    n_f++;
-                    cov->files_loaded++; /* one entry per <File> element */
-                }
-            }
+            if (opencover_file_add(cov, st, xml_attr_cov(a, p, "uid"),
+                                   xml_attr_cov(a, p, "fullPath"), &ftab, &n_f, &cap_f) < 0)
+                rc = OC_ERR_ALLOC;
             p = gt + 1;
-        } else if (strncmp(p, "SequencePoint", 13) == 0 &&
-                   (p[13] == ' ' || p[13] == '/' || p[13] == '>')) {
+        } else if (xml_tag_is_sp(p, "SequencePoint", 13)) {
             const char *gt = strchr(p, '>');
             if (!gt)
                 gt = p + 13;
-            char *vc = xml_attr_cov(a, p, "vc");
-            char *sl = xml_attr_cov(a, p, "sl");
-            char *el = xml_attr_cov(a, p, "el");
-            char *fid = xml_attr_cov(a, p, "fileid");
-            if (!sl || !vc || !el || !fid) {
-                oc_status_set(st, OC_ERR_USAGE,
-                              "OpenCover report '%s': a <SequencePoint> without "
-                              "vc/sl/el/fileid",
-                              src_name);
-                rc = OC_ERR_USAGE;
-                break;
-            }
-            char *end = NULL;
-            long start_l = strtol(sl, &end, 10);
-            if (end == sl || *end != '\0' || start_l < 1) {
-                oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed sl '%s'",
-                              src_name, sl);
-                rc = OC_ERR_USAGE;
-                break;
-            }
-            long end_l = strtol(el, &end, 10);
-            if (end == el || *end != '\0' || end_l < start_l) {
-                oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed el '%s'",
-                              src_name, el);
-                rc = OC_ERR_USAGE;
-                break;
-            }
-            long hits = strtol(vc, &end, 10);
-            if (end == vc || *end != '\0') {
-                oc_status_set(st, OC_ERR_USAGE, "OpenCover report '%s': malformed vc '%s'",
-                              src_name, vc);
-                rc = OC_ERR_USAGE;
-                break;
-            }
-            long u = strtol(fid, &end, 10);
-            const char *fpath = NULL;
-            if (end != fid && *end == '\0') {
-                for (size_t k = 0; k < n_f; k++) {
-                    if (ftab[k].uid == u) {
-                        fpath = ftab[k].path;
-                        break;
-                    }
-                }
-            }
-            if (fpath) {
-                oc_cov_file *e = cov_entry(cov, fpath);
-                if (!e) {
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory storing coverage entry");
-                    rc = OC_ERR_ALLOC;
-                    break;
-                }
-                uint32_t lines[256];
-                size_t span = (size_t)(end_l - start_l + 1);
-                if (span > 256) {
-                    oc_status_set(st, OC_ERR_USAGE,
-                                  "OpenCover report '%s': a <SequencePoint> spanning more "
-                                  "than 256 lines",
-                                  src_name);
-                    rc = OC_ERR_USAGE;
-                    break;
-                }
-                for (size_t l = 0; l < span; l++)
-                    lines[l] = (uint32_t)(start_l + (long)l);
-                if (!set_union(&e->anchor, &e->n_anchor, &e->cap_anchor, lines, span)) {
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning OpenCover lines");
-                    rc = OC_ERR_ALLOC;
-                    break;
-                }
-                if (hits > 0 &&
-                    !set_union(&e->covered, &e->n_covered, &e->cap_covered, lines, span)) {
-                    oc_status_set(st, OC_ERR_ALLOC, "out of memory unioning OpenCover lines");
-                    rc = OC_ERR_ALLOC;
-                    break;
-                }
-            }
-            /* fileid naming no known file: the record joins to nothing --
-             * recorded nothing, honest */
+            rc = opencover_seqpoint(cov, st, src_name, ftab, n_f, xml_attr_cov(a, p, "vc"),
+                                    xml_attr_cov(a, p, "sl"), xml_attr_cov(a, p, "el"),
+                                    xml_attr_cov(a, p, "fileid"));
             p = gt + 1;
         } else {
             p = strchr(p, '>') ? strchr(p, '>') + 1 : p + 1;
@@ -1637,7 +2031,6 @@ static oc_code load_opencover(oc_coverage *cov, const char *data, size_t len, co
     free(ftab);
     return rc;
 }
-
 /* ------------------------------------------------------------- load --- */
 
 static int looks_like_xml(const char *data, size_t len) {
@@ -1673,6 +2066,41 @@ static int looks_like_go_coverprofile(const char *data, size_t len) {
  * recognizes none of its shapes and records nothing -- honest.
  * Processing instructions, comments and the DOCTYPE line are skipped
  * before the sniff. */
+/* (SPRINT-26) one skip step of the root-element sniff: comments (which
+ * may contain '>') end at '-->', processing instructions and the
+ * DOCTYPE have no nested '>'. Returns the index to continue from; 0
+ * means unterminated (the caller returns NULL). */
+static size_t xml_root_skip(const char *data, size_t len, size_t i, int *failed) {
+    if (i + 4 <= len && memcmp(data + i, "<!--", 4) == 0) {
+        /* a comment may contain '>' -- its terminator is '-->' */
+        const char *end = strstr(data + i + 4, "-->");
+        if (!end) {
+            *failed = 1;
+            return i;
+        }
+        return (size_t)(end - data) + 3;
+    }
+    const char *gt = memchr(data + i, '>', len - i);
+    if (!gt) {
+        *failed = 1;
+        return i;
+    }
+    return (size_t)(gt - data) + 1;
+}
+
+/* (SPRINT-26) the root tag-name run into a bounded buffer (the name
+ * charset: letters, digits, underscore, dash). Returns the name
+ * length. */
+static size_t xml_root_name(const char *data, size_t len, size_t i, char *tag, size_t cap) {
+    size_t t = 0;
+    while (i < len && t + 1 < cap &&
+           (data[i] == '_' || data[i] == '-' || (data[i] >= 'a' && data[i] <= 'z') ||
+            (data[i] >= 'A' && data[i] <= 'Z') || (data[i] >= '0' && data[i] <= '9')))
+        tag[t++] = data[i++];
+    tag[t] = '\0';
+    return t;
+}
+
 static const char *xml_root_element(const char *data, size_t len) {
     static char tag[64];
     size_t i = 0;
@@ -1681,35 +2109,70 @@ static const char *xml_root_element(const char *data, size_t len) {
             i++;
             continue;
         }
-        if (i + 4 <= len && memcmp(data + i, "<!--", 4) == 0) {
-            /* a comment may contain '>' -- its terminator is '-->' */
-            const char *end = strstr(data + i + 4, "-->");
-            if (!end)
-                return NULL;
-            i = (size_t)(end - data) + 3;
-            continue;
-        }
         if (i + 1 < len && (data[i + 1] == '?' || data[i + 1] == '!')) {
-            /* processing instruction or DOCTYPE: no nested '>' */
-            const char *gt = memchr(data + i, '>', len - i);
-            if (!gt)
+            /* processing instruction, DOCTYPE or comment */
+            int failed = 0;
+            i = xml_root_skip(data, len, i, &failed);
+            if (failed)
                 return NULL;
-            i = (size_t)(gt - data) + 1;
             continue;
         }
         /* the first real element */
         i++;
-        size_t t = 0;
-        while (i < len && t + 1 < sizeof(tag) &&
-               (data[i] == '_' || data[i] == '-' || (data[i] >= 'a' && data[i] <= 'z') ||
-                (data[i] >= 'A' && data[i] <= 'Z') || (data[i] >= '0' && data[i] <= '9')))
-            tag[t++] = data[i++];
-        tag[t] = '\0';
+        size_t t = xml_root_name(data, len, i, tag, sizeof(tag));
         return t ? tag : NULL;
     }
     return NULL;
 }
 
+/* (SPRINT-26) the JSON family dispatch (SimpleCov first, then V8,
+ * coverage.py, istanbul -- the shape sniffs, in the pre-split
+ * order). */
+static oc_code coverage_load_json(oc_coverage *cov, oc_json *root, const char *path, oc_arena *a,
+                                  oc_status *st) {
+    return looks_like_simplecov(root)    ? load_simplecov(cov, root, path, st)
+           : oc_json_get(root, "result") ? load_v8(cov, root, a, st)
+           : oc_json_get(root, "files")  ? load_pycov(cov, root, st)
+                                         : load_istanbul(cov, root, st);
+}
+
+/* (SPRINT-26) one loaded coverage file: the XML branch dispatches on
+ * the root element (Clover sniffed before Cobertura on the shared
+ * <coverage> root), then the two line-format sniffs, then the JSON
+ * family. Returns OC_OK or the failure (status set). */
+static oc_code coverage_load_one(oc_coverage *cov, char *data, size_t len, const char *path,
+                                 oc_arena *a, oc_status *st) {
+    if (looks_like_xml(data, len)) {
+        const char *root = xml_root_element(data, len);
+        /* SPRINT-19: BOTH Clover (php-code-coverage) and Coverlet
+         * Cobertura root at <coverage> -- the Clover signature (<file
+         * name= entries carrying <line num=> records) is sniffed
+         * FIRST and dispatched before the Cobertura reader (the
+         * contract's "before the istanbul fallback" ordering on the
+         * XML branch); a <coverage> doc without the signature stays
+         * Cobertura exactly as before. */
+        if (root && strcmp(root, "coverage") == 0 && looks_like_clover(data, len))
+            return load_clover(cov, data, len, path, a, st);
+        if (root && strcmp(root, "coverage") == 0)
+            return load_cobertura(cov, data, len, path, a, st);
+        if (root && strcmp(root, "CoverageSession") == 0)
+            return load_opencover(cov, data, len, path, a, st);
+        return load_jacoco(cov, data, len, a, st);
+    }
+    if (looks_like_go_coverprofile(data, len))
+        return load_go_coverprofile(cov, data, path, st);
+    if (looks_like_lcov(data, len))
+        return load_lcov(cov, data, path, st);
+    oc_json *root = oc_json_parse(a, data, len, st);
+    if (!root || root->type != OC_JSON_OBJ) {
+        oc_status_set(st, OC_ERR_USAGE, "coverage file '%s' is not a JSON object", path);
+        return OC_ERR_USAGE;
+    }
+    return coverage_load_json(cov, root, path, a, st);
+}
+
+/* Loads one or more coverage reports (the format detected per file) and sorts the file table for
+ * the deterministic suffix matching. */
 oc_code oc_coverage_load(oc_coverage *cov, const char *const *paths, size_t n, oc_arena *a,
                          oc_status *st) {
     for (size_t i = 0; i < n; i++) {
@@ -1718,56 +2181,8 @@ oc_code oc_coverage_load(oc_coverage *cov, const char *const *paths, size_t n, o
         oc_code rc = oc_read_file(paths[i], &data, &len, st);
         if (rc != OC_OK)
             return rc;
-        if (looks_like_xml(data, len)) {
-            const char *root = xml_root_element(data, len);
-            /* SPRINT-19: BOTH Clover (php-code-coverage) and Coverlet
-             * Cobertura root at <coverage> -- the Clover signature (<file
-             * name= entries carrying <line num=> records) is sniffed
-             * FIRST and dispatched before the Cobertura reader (the
-             * contract's "before the istanbul fallback" ordering on the
-             * XML branch); a <coverage> doc without the signature stays
-             * Cobertura exactly as before. */
-            if (root && strcmp(root, "coverage") == 0 && looks_like_clover(data, len))
-                rc = load_clover(cov, data, len, paths[i], a, st);
-            else if (root && strcmp(root, "coverage") == 0)
-                rc = load_cobertura(cov, data, len, paths[i], a, st);
-            else if (root && strcmp(root, "CoverageSession") == 0)
-                rc = load_opencover(cov, data, len, paths[i], a, st);
-            else
-                rc = load_jacoco(cov, data, len, a, st);
-            free(data);
-            if (rc != OC_OK)
-                return rc;
-            continue;
-        }
-        if (looks_like_go_coverprofile(data, len)) {
-            rc = load_go_coverprofile(cov, data, paths[i], st);
-            free(data);
-            if (rc != OC_OK)
-                return rc;
-            continue;
-        }
-        if (looks_like_lcov(data, len)) {
-            rc = load_lcov(cov, data, paths[i], st);
-            free(data);
-            if (rc != OC_OK)
-                return rc;
-            continue;
-        }
-        oc_json *root = oc_json_parse(a, data, len, st);
+        rc = coverage_load_one(cov, data, len, paths[i], a, st);
         free(data);
-        if (!root || root->type != OC_JSON_OBJ) {
-            oc_status_set(st, OC_ERR_USAGE, "coverage file '%s' is not a JSON object", paths[i]);
-            return OC_ERR_USAGE;
-        }
-        /* SimpleCov first (SPRINT-16, Ruby): the suite-of-coverage shape
-         * is distinct from istanbul (whose top-level entries carry
-         * statementMap/s) and from V8 ({"result": ...}) and coverage.py
-         * ({"files": ...}). */
-        rc = looks_like_simplecov(root)    ? load_simplecov(cov, root, paths[i], st)
-             : oc_json_get(root, "result") ? load_v8(cov, root, a, st)
-             : oc_json_get(root, "files")  ? load_pycov(cov, root, st)
-                                           : load_istanbul(cov, root, st);
         if (rc != OC_OK)
             return rc;
     }
@@ -1803,63 +2218,61 @@ static int cov_matches_analyzed(const oc_cov_file *e, const char *analyzed) {
     return e->path[pl - al - 1] == '/' && memcmp(e->path + pl - al, analyzed, al) == 0;
 }
 
+/* (SPRINT-26) one bounded line scan (both arrays are sorted): count
+ * the lines inside the definition extent. */
+static size_t cov_count_lines(const uint32_t *lines, size_t n, size_t def_start, size_t def_end) {
+    size_t cnt = 0;
+    for (size_t i = 0; i < n; i++) {
+        size_t ln = lines[i];
+        if (ln < def_start)
+            continue;
+        if (ln > def_end)
+            break;
+        cnt++;
+    }
+    return cnt;
+}
+
+/* (SPRINT-26) locate the analyzed file in the sorted coverage table:
+ * exact binary search first, then the unique "/"-boundary suffix rule
+ * (ambiguous suffixes match nothing -- counted in files_ambiguous by
+ * the CLI meta walk). Returns the index, or -1. */
+static long cov_find_file(const oc_coverage *cov, const char *analyzed_path) {
+    size_t lo = 0, hi = cov->n_files;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        int c = strcmp(cov->files[mid].path, analyzed_path);
+        if (c == 0)
+            return (long)mid;
+        if (c < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    size_t hits = 0, hit_idx = 0;
+    for (size_t i = 0; i < cov->n_files; i++) {
+        if (cov_matches_analyzed(&cov->files[i], analyzed_path)) {
+            hits++;
+            hit_idx = i;
+        }
+    }
+    return hits == 1 ? (long)hit_idx : -1;
+}
+
+/* Answers one analyzed function's anchor/covered line counts against the loaded coverage (suffix
+ * path match); 0 when no file matches. */
 int oc_coverage_lookup(const oc_coverage *cov, const char *analyzed_path, size_t def_start,
                        size_t def_end, size_t *anchors_out, size_t *covered_out) {
     *anchors_out = 0;
     *covered_out = 0;
     if (!cov || cov->n_files == 0 || def_start == 0 || def_end < def_start)
         return 0;
-    /* Exact path first: binary search over the sorted array. */
-    size_t lo = 0, hi = cov->n_files;
-    int exact = 0;
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        int c = strcmp(cov->files[mid].path, analyzed_path);
-        if (c == 0) {
-            exact = 1;
-            lo = mid;
-            break;
-        }
-        if (c < 0)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    if (!exact) {
-        /* Unique "/"-boundary suffix match; ambiguous suffixes match
-         * nothing (counted in files_ambiguous by the CLI meta walk). */
-        size_t hits = 0, hit_idx = 0;
-        for (size_t i = 0; i < cov->n_files; i++) {
-            if (cov_matches_analyzed(&cov->files[i], analyzed_path)) {
-                hits++;
-                hit_idx = i;
-            }
-        }
-        if (hits != 1)
-            return 0;
-        lo = hit_idx;
-    }
-    oc_cov_file *e = &cov->files[lo];
-    /* Both arrays are sorted: bounded scans. */
-    size_t anchors = 0, covered = 0;
-    for (size_t i = 0; i < e->n_anchor; i++) {
-        size_t ln = e->anchor[i];
-        if (ln < def_start)
-            continue;
-        if (ln > def_end)
-            break;
-        anchors++;
-    }
-    for (size_t i = 0; i < e->n_covered; i++) {
-        size_t ln = e->covered[i];
-        if (ln < def_start)
-            continue;
-        if (ln > def_end)
-            break;
-        covered++;
-    }
-    *anchors_out = anchors;
-    *covered_out = covered;
+    long idx = cov_find_file(cov, analyzed_path);
+    if (idx < 0)
+        return 0;
+    oc_cov_file *e = &cov->files[idx];
+    *anchors_out = cov_count_lines(e->anchor, e->n_anchor, def_start, def_end);
+    *covered_out = cov_count_lines(e->covered, e->n_covered, def_start, def_end);
     return 1;
 }
 

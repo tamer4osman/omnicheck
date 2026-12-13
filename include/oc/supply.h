@@ -114,6 +114,19 @@ typedef struct oc_manifest {
     size_t n_deps;
     size_t cap_deps;
     const char *license; /* NULL = no licence declared */
+    /* SPRINT-27 (OC013): the project's own package name as written in
+     * package.json / composer.json `name` -- the self-import exemption
+     * (an import whose root names the project is not a missing
+     * dependency). NULL when the manifest kind carries no name field
+     * (toml/lock/requirements manifests read none). */
+    const char *project_name;
+    /* SPRINT-27 (OC013 php): the PSR-4/PSR-0 prefixes AS WRITTEN from
+     * the same composer.json -- the in-repo-namespace exemption (a use
+     * whose leading prefix is mapped by the project's own autoload is
+     * internal code, never a missing dependency). Bounded reader: at
+     * most 16 prefixes; composer.lock records none. */
+    const char *autoload_roots[16];
+    size_t n_autoload_roots;
 } oc_manifest;
 
 typedef struct oc_manifest_vec {

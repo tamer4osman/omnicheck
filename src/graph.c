@@ -4,6 +4,7 @@
 
 #include "oc/coverage.h"
 
+/* The stable spelling of a node kind (file/function/class/variable). */
 const char *oc_node_kind_str(oc_node_kind k) {
     switch (k) {
     case OC_NODE_FILE:
@@ -14,20 +15,24 @@ const char *oc_node_kind_str(oc_node_kind k) {
         return "class";
     case OC_NODE_VARIABLE:
         return "variable";
+    default:
+        return "unknown";
     }
-    return "unknown";
 }
 
+/* The stable spelling of an edge kind (contains/imports). */
 const char *oc_edge_kind_str(oc_edge_kind k) {
     switch (k) {
     case OC_EDGE_CONTAINS:
         return "contains";
     case OC_EDGE_IMPORTS:
         return "imports";
+    default:
+        return "unknown";
     }
-    return "unknown";
 }
 
+/* Initializes an empty graph over the given arena. */
 void oc_graph_init(oc_graph *g, oc_arena *arena) {
     g->arena = arena;
     g->nodes = NULL;
@@ -40,6 +45,7 @@ void oc_graph_init(oc_graph *g, oc_arena *arena) {
     g->docs_cap = 0;
 }
 
+/* Frees the node and edge arrays (strings and docs live in the arena). */
 void oc_graph_destroy(oc_graph *g) {
     free(g->nodes);
     free(g->edges);
@@ -89,6 +95,7 @@ static void graph_push_node(oc_graph *g, const oc_node *n, oc_node_id *out) {
     g->n_nodes++;
 }
 
+/* Adds a file node, or returns the existing one with the same path. */
 oc_node_id oc_graph_add_file(oc_graph *g, const char *path) {
     oc_node_id existing = oc_graph_find_file(g, path);
     if (existing != OC_NODE_INVALID)
@@ -103,6 +110,8 @@ oc_node_id oc_graph_add_file(oc_graph *g, const char *path) {
     return id;
 }
 
+/* Adds a symbol node under its file parent with the contains edge; INVALID on allocation failure.
+ */
 oc_node_id oc_graph_add_symbol(oc_graph *g, oc_node_kind kind, const char *name,
                                const char *file_path, size_t decl_line, size_t def_start,
                                size_t def_end) {
@@ -152,6 +161,7 @@ int oc_graph_set_params(oc_graph *g, oc_node_id id, const oc_param *params, size
     return 1;
 }
 
+/* Adds a directed edge between two existing nodes; 0 on invalid endpoints or allocation failure. */
 int oc_graph_add_edge(oc_graph *g, oc_node_id from, oc_node_id to, oc_edge_kind kind) {
     if (from == OC_NODE_INVALID || to == OC_NODE_INVALID)
         return 0;
@@ -164,6 +174,7 @@ int oc_graph_add_edge(oc_graph *g, oc_node_id from, oc_node_id to, oc_edge_kind 
     return 1;
 }
 
+/* The file node id for a path, or INVALID. */
 oc_node_id oc_graph_find_file(const oc_graph *g, const char *path) {
     for (size_t i = 0; i < g->n_nodes; i++) {
         if (g->nodes[i].kind == OC_NODE_FILE && strcmp(g->nodes[i].name, path) == 0)
@@ -172,6 +183,7 @@ oc_node_id oc_graph_find_file(const oc_graph *g, const char *path) {
     return OC_NODE_INVALID;
 }
 
+/* The per-file comment doc from the lazily allocated side table; NULL for non-file nodes. */
 oc_doc *oc_graph_doc(oc_graph *g, oc_node_id file_id) {
     if (file_id == OC_NODE_INVALID || file_id >= g->n_nodes)
         return NULL;
@@ -211,6 +223,7 @@ oc_doc *oc_graph_doc(oc_graph *g, oc_node_id file_id) {
     return g->docs[file_id];
 }
 
+/* Appends one comment record to the file's doc (arena-owned copy); 0 on allocation failure. */
 int oc_doc_add_comment(oc_doc *doc, oc_arena *a, size_t line, size_t col, const char *text,
                        size_t len) {
     if (doc->n_comments == doc->cap_comments) {
@@ -227,6 +240,9 @@ int oc_doc_add_comment(oc_doc *doc, oc_arena *a, size_t line, size_t col, const 
     c->line = line;
     c->col = col;
     c->len = len;
+    c->trial_clean = 0;
+    c->trial_stmt = 0;
+    c->trial_decl = 0;
     c->text = oc_arena_strndup(a, text, len);
     return c->text != NULL;
 }
@@ -255,6 +271,7 @@ static void node_write_coverage(const oc_node *n, const oc_coverage *cov, oc_jso
     }
 }
 
+/* Writes the graph (nodes, edges and per-file comments) as JSON. */
 int oc_graph_write_json(const oc_graph *g, const oc_coverage *cov, oc_jsonw *w) {
     oc_jsonw_obj_begin(w);
     oc_jsonw_key(w, "nodes");

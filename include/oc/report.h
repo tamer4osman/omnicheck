@@ -21,6 +21,12 @@ extern "C" {
  * committed schema -- do not reorder. */
 void oc_report_write_json(oc_jsonw *w, const oc_scan_result *res);
 
+/* SPRINT-29 C: the SARIF 2.1.0 render (--format sarif). Reproducible
+ * by construction: no timestamps, no absolute paths, registry-order
+ * rules, canonical-order results, the fingerprint as
+ * partialFingerprints. */
+void oc_report_write_sarif(FILE *out, const oc_scan_result *res);
+
 /* Deterministic grouped text report (rule sections sorted by rule id,
  * findings in the global (file, line, col, rule) order within each
  * section, parse errors as a named section, no timestamps). */

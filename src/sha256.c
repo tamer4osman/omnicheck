@@ -54,6 +54,7 @@ static void sha256_block(unsigned int state[8], const unsigned char block[64]) {
     state[7] += h;
 }
 
+/* Computes the SHA-256 of a buffer and writes 64 lowercase hex digits. */
 void oc_sha256_hex(const unsigned char *data, size_t len, char *out_hex) {
     unsigned int state[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                              0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};

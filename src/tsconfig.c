@@ -27,6 +27,7 @@ struct oc_tsconfig_set {
     size_t n;
 };
 
+/* Creates an empty tsconfig set over the given arena; NULL on allocation failure. */
 oc_tsconfig_set *oc_tsconfig_set_new(oc_arena *a) {
     oc_tsconfig_set *s = (oc_tsconfig_set *)oc_arena_alloc(a, sizeof(*s));
     if (!s)
@@ -36,20 +37,12 @@ oc_tsconfig_set *oc_tsconfig_set_new(oc_arena *a) {
     return s;
 }
 
-/* Parses one config file into tc. Returns 1 on success, 0 on error (st
- * carries a message the caller may surface as a warning). */
-static int tsconfig_parse(oc_tsconfig *tc, oc_arena *a, const char *dir, const char *text,
-                          size_t len, oc_status *st) {
-    memset(tc, 0, sizeof(*tc));
-    oc_json *root = oc_json_parse_lenient(a, text, len, st);
-    if (!root || root->type != OC_JSON_OBJ) {
-        oc_status_set(st, OC_ERR_PACK, "tsconfig in '%s' is not a JSON object", dir);
-        return 0;
-    }
-    const oc_json *co = oc_json_get(root, "compilerOptions");
-    if (!co || co->type != OC_JSON_OBJ)
-        return 1; /* no compilerOptions: valid but useless config */
-
+/* Resolves the alias base directory: config dir + baseUrl, or the
+ * config dir itself when paths exist without baseUrl (the legacy TS
+ * default). Returns 1 when base_dir is set (or when neither baseUrl
+ * nor paths are present). (SPRINT-26) */
+static int tsconfig_base_dir(oc_tsconfig *tc, oc_arena *a, const char *dir, const oc_json *co,
+                             oc_status *st) {
     const oc_json *baseUrl = oc_json_get(co, "baseUrl");
     const oc_json *paths = oc_json_get(co, "paths");
     if (!baseUrl && !paths)
@@ -74,45 +67,42 @@ static int tsconfig_parse(oc_tsconfig *tc, oc_arena *a, const char *dir, const c
         snprintf(base, sizeof(base), "%s", dir);
     }
     tc->base_dir = oc_arena_strdup(a, base);
-    if (!tc->base_dir)
-        return 0;
+    return tc->base_dir != NULL;
+}
 
-    if (!paths || paths->type != OC_JSON_OBJ)
+/* Loads one paths mapping (pattern key plus its string targets) into
+ * the tc arrays at the current write position; non-array entries are
+ * skipped, allocation failures return 0. (SPRINT-26) */
+static int tsconfig_load_mapping(oc_tsconfig *tc, oc_arena *a, const char *key,
+                                 const oc_json *tgts) {
+    if (!tgts || tgts->type != OC_JSON_ARR)
         return 1;
-    size_t np = paths->n_fields;
-    /* Exact-size arena arrays: no calloc/free pair to forget. */
-    tc->pattern = (char **)oc_arena_alloc(a, (np ? np : 1) * sizeof(char *));
-    tc->target = (char ***)oc_arena_alloc(a, (np ? np : 1) * sizeof(char **));
-    tc->n_target = (size_t *)oc_arena_alloc(a, (np ? np : 1) * sizeof(size_t));
-    if (!tc->pattern || !tc->target || !tc->n_target)
+    size_t nt = tgts->n_items;
+    char **tarr = (char **)oc_arena_alloc(a, (nt ? nt : 1) * sizeof(char *));
+    if (!tarr)
         return 0;
-    for (size_t i = 0; i < np; i++) {
-        const oc_json *tgts = paths->vals[i];
-        if (!tgts || tgts->type != OC_JSON_ARR)
-            continue;
-        size_t nt = tgts->n_items;
-        char **tarr = (char **)oc_arena_alloc(a, (nt ? nt : 1) * sizeof(char *));
-        if (!tarr)
-            return 0;
-        size_t w = 0;
-        for (size_t j = 0; j < nt; j++) {
-            const char *t = oc_json_as_str(tgts->items[j], NULL);
-            if (t) {
-                tarr[w] = oc_arena_strdup(a, t);
-                if (!tarr[w])
-                    return 0;
-                w++;
-            }
+    size_t w = 0;
+    for (size_t j = 0; j < nt; j++) {
+        const char *t = oc_json_as_str(tgts->items[j], NULL);
+        if (t) {
+            tarr[w] = oc_arena_strdup(a, t);
+            if (!tarr[w])
+                return 0;
+            w++;
         }
-        tc->pattern[tc->n_patterns] = oc_arena_strdup(a, paths->keys[i]);
-        if (!tc->pattern[tc->n_patterns])
-            return 0;
-        tc->target[tc->n_patterns] = tarr;
-        tc->n_target[tc->n_patterns] = w;
-        tc->n_patterns++;
     }
-    /* Sort pattern/target/n_target together by pattern length desc
-     * (longest-prefix-first rewrite semantics). */
+    tc->pattern[tc->n_patterns] = oc_arena_strdup(a, key);
+    if (!tc->pattern[tc->n_patterns])
+        return 0;
+    tc->target[tc->n_patterns] = tarr;
+    tc->n_target[tc->n_patterns] = w;
+    tc->n_patterns++;
+    return 1;
+}
+
+/* Sorts pattern/target/n_target together by pattern length desc
+ * (longest-prefix-first rewrite semantics). (SPRINT-26) */
+static void tsconfig_sort_patterns(oc_tsconfig *tc) {
     for (size_t i = 1; i < tc->n_patterns; i++) {
         char *pk = tc->pattern[i];
         char **tv = tc->target[i];
@@ -128,6 +118,40 @@ static int tsconfig_parse(oc_tsconfig *tc, oc_arena *a, const char *dir, const c
         tc->target[j] = tv;
         tc->n_target[j] = tn;
     }
+}
+
+/* Parses one config file into tc. Returns 1 on success, 0 on error (st
+ * carries a message the caller may surface as a warning). */
+static int tsconfig_parse(oc_tsconfig *tc, oc_arena *a, const char *dir, const char *text,
+                          size_t len, oc_status *st) {
+    memset(tc, 0, sizeof(*tc));
+    oc_json *root = oc_json_parse_lenient(a, text, len, st);
+    if (!root || root->type != OC_JSON_OBJ) {
+        oc_status_set(st, OC_ERR_PACK, "tsconfig in '%s' is not a JSON object", dir);
+        return 0;
+    }
+    const oc_json *co = oc_json_get(root, "compilerOptions");
+    if (!co || co->type != OC_JSON_OBJ)
+        return 1; /* no compilerOptions: valid but useless config */
+
+    if (!tsconfig_base_dir(tc, a, dir, co, st))
+        return 0;
+
+    const oc_json *paths = oc_json_get(co, "paths");
+    if (!paths || paths->type != OC_JSON_OBJ)
+        return 1;
+    size_t np = paths->n_fields;
+    size_t np1 = np ? np : 1; /* exact-size arena arrays: no calloc/free pair to forget */
+    tc->pattern = (char **)oc_arena_alloc(a, np1 * sizeof(char *));
+    tc->target = (char ***)oc_arena_alloc(a, np1 * sizeof(char **));
+    tc->n_target = (size_t *)oc_arena_alloc(a, np1 * sizeof(size_t));
+    if (!tc->pattern || !tc->target || !tc->n_target)
+        return 0;
+    for (size_t i = 0; i < np; i++) {
+        if (!tsconfig_load_mapping(tc, a, paths->keys[i], paths->vals[i]))
+            return 0;
+    }
+    tsconfig_sort_patterns(tc);
     return 1;
 }
 
@@ -181,6 +205,8 @@ static const oc_tsconfig *tsconfig_for_dir(oc_tsconfig_set *s, const char *dir) 
     return NULL;
 }
 
+/* The tsconfig governing a directory: the nearest tsconfig.json found walking upward, bounded by
+ * the analysis root (inclusive); NULL when none. */
 const oc_tsconfig *oc_tsconfig_for(oc_tsconfig_set *s, oc_arena *a, const char *from_dir,
                                    const char *root_dir, oc_status *st) {
     (void)a;
@@ -204,6 +230,43 @@ const oc_tsconfig *oc_tsconfig_for(oc_tsconfig_set *s, oc_arena *a, const char *
     return NULL;
 }
 
+/* (SPRINT-27 W6) one matched pattern's target list: substitute the
+ * wildcard capture, join under base_dir, normalize, copy. Returns the
+ * written length, 0 when no target of this pattern yields. */
+static size_t tsconfig_rewrite_targets(const oc_tsconfig *tc, size_t i, const char *rest, char *out,
+                                       size_t cap) {
+    for (size_t j = 0; j < tc->n_target[i]; j++) {
+        const char *tgt = tc->target[i][j];
+        char joined[1024];
+        /* Target with '*' gets the captured rest; exact targets are
+         * used as-is. Relative targets sit under base_dir. */
+        const char *star = strchr(tgt, '*');
+        char subst[1024];
+        if (star) {
+            size_t head = (size_t)(star - tgt);
+            if (snprintf(subst, sizeof(subst), "%.*s%s%s", (int)head, tgt, rest, star + 1) >=
+                (int)sizeof(subst))
+                continue;
+        } else {
+            snprintf(subst, sizeof(subst), "%s", tgt);
+        }
+        if (subst[0] == '/') {
+            snprintf(joined, sizeof(joined), "%s", subst);
+        } else if (!oc_path_join(joined, sizeof(joined), tc->base_dir, subst)) {
+            continue;
+        }
+        oc_path_normalize(joined);
+        size_t n = strlen(joined);
+        if (n + 1 > cap)
+            continue;
+        memcpy(out, joined, n + 1);
+        return n;
+    }
+    return 0;
+}
+
+/* Rewrites a specifier through the config's paths patterns; writes the first matching target and
+ * returns its length (0 when no pattern matches). */
 size_t oc_tsconfig_rewrite(const oc_tsconfig *tc, const char *spec, char *out, size_t cap) {
     for (size_t i = 0; i < tc->n_patterns; i++) {
         const char *pat = tc->pattern[i];
@@ -217,33 +280,9 @@ size_t oc_tsconfig_rewrite(const oc_tsconfig *tc, const char *spec, char *out, s
             continue;
         }
         const char *rest = wildcard ? spec + prefix_len : "";
-        for (size_t j = 0; j < tc->n_target[i]; j++) {
-            const char *tgt = tc->target[i][j];
-            char joined[1024];
-            /* Target with '*' gets the captured rest; exact targets are
-             * used as-is. Relative targets sit under base_dir. */
-            const char *star = strchr(tgt, '*');
-            char subst[1024];
-            if (star) {
-                size_t head = (size_t)(star - tgt);
-                if (snprintf(subst, sizeof(subst), "%.*s%s%s", (int)head, tgt, rest, star + 1) >=
-                    (int)sizeof(subst))
-                    continue;
-            } else {
-                snprintf(subst, sizeof(subst), "%s", tgt);
-            }
-            if (subst[0] == '/') {
-                snprintf(joined, sizeof(joined), "%s", subst);
-            } else if (!oc_path_join(joined, sizeof(joined), tc->base_dir, subst)) {
-                continue;
-            }
-            oc_path_normalize(joined);
-            size_t n = strlen(joined);
-            if (n + 1 > cap)
-                continue;
-            memcpy(out, joined, n + 1);
+        size_t n = tsconfig_rewrite_targets(tc, i, rest, out, cap);
+        if (n)
             return n;
-        }
     }
     return 0;
 }

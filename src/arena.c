@@ -17,6 +17,7 @@ static oc_arena_block *arena_block_new(size_t cap) {
     return b;
 }
 
+/* Initializes an empty arena with the default block size. */
 void oc_arena_init(oc_arena *a) {
     a->head = NULL;
     a->tail = NULL;
@@ -24,10 +25,13 @@ void oc_arena_init(oc_arena *a) {
     a->total_allocated = 0;
 }
 
+/* Overrides the arena's per-block size; zero restores the default. */
 void oc_arena_set_block_size(oc_arena *a, size_t bytes) {
     a->block_size = bytes > 0 ? bytes : OC_ARENA_DEFAULT_BLOCK;
 }
 
+/* Allocates n bytes from the arena, chaining a fresh block when the tail cannot fit the request;
+ * NULL on allocation failure. */
 void *oc_arena_alloc(oc_arena *a, size_t n) {
     size_t need = (n + (OC_ARENA_ALIGN - 1)) & ~(size_t)(OC_ARENA_ALIGN - 1);
     if (need == 0)
@@ -57,6 +61,7 @@ void *oc_arena_alloc(oc_arena *a, size_t n) {
     return p;
 }
 
+/* Copies n bytes of s into the arena as a NUL-terminated string; NULL on allocation failure. */
 char *oc_arena_strndup(oc_arena *a, const char *s, size_t n) {
     char *d = (char *)oc_arena_alloc(a, n + 1);
     if (!d)
@@ -66,10 +71,13 @@ char *oc_arena_strndup(oc_arena *a, const char *s, size_t n) {
     return d;
 }
 
+/* Copies a NUL-terminated string into the arena. */
 char *oc_arena_strdup(oc_arena *a, const char *s) {
     return oc_arena_strndup(a, s, strlen(s));
 }
 
+/* Formats into an arena-owned string (the size measured with a first vsnprintf pass); NULL on
+ * formatting or allocation failure. */
 char *oc_arena_sprintf(oc_arena *a, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -86,6 +94,7 @@ char *oc_arena_sprintf(oc_arena *a, const char *fmt, ...) {
     return d;
 }
 
+/* Frees every block of the arena and resets it to empty. */
 void oc_arena_destroy(oc_arena *a) {
     oc_arena_block *b = a->head;
     while (b) {

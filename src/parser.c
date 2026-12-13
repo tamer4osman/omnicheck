@@ -10,6 +10,8 @@
  * silent approximation, per plan Ch4).
  */
 
+/* Creates the parser backend (tree-sitter when built with grammars, the loud 'none' backend
+ * otherwise). */
 oc_parser *oc_parser_new(oc_arena *arena, oc_status *st) {
 #if defined(OC_WITH_TREE_SITTER)
     return oc_parser_ts_new(arena, st);
@@ -24,10 +26,12 @@ oc_parser *oc_parser_new(oc_arena *arena, oc_status *st) {
 #endif
 }
 
+/* The backend's name ('tree-sitter' or 'none'); a NULL parser answers 'none'. */
 const char *oc_parser_backend_name(const oc_parser *p) {
     return p ? p->backend_name : "none";
 }
 
+/* The NULL-terminated list of grammars the backend compiled in; NULL without a backend. */
 const char *const *oc_parser_supported_grammars(const oc_parser *p) {
     static const char *names[OC_PARSER_MAX_LANGS + 1];
     if (!p || p->n_langs == 0)
@@ -38,6 +42,8 @@ const char *const *oc_parser_supported_grammars(const oc_parser *p) {
     return names;
 }
 
+/* Parses one file into the graph (symbols, imports, exports, comments and diagnostics); fails loud
+ * without a backend. */
 oc_code oc_parser_parse_file(oc_parser *p, const oc_parser_input *in, oc_graph *g,
                              oc_parse_out *out, oc_status *st) {
 #if defined(OC_WITH_TREE_SITTER)
@@ -56,6 +62,7 @@ oc_code oc_parser_parse_file(oc_parser *p, const oc_parser_input *in, oc_graph *
 #endif
 }
 
+/* Releases the backend's resources (per-language queries and parser state). */
 void oc_parser_free(oc_parser *p) {
 #if defined(OC_WITH_TREE_SITTER)
     oc_parser_ts_free(p);
@@ -65,6 +72,8 @@ void oc_parser_free(oc_parser *p) {
 }
 
 #if !defined(OC_WITH_TREE_SITTER)
+/* No-backend build: the sniff answers inconclusive and the caller's project-root default decides
+ * (never a fabricated verdict). */
 oc_sniff_verdict oc_parser_sniff_header(const char *src, size_t len) {
     /* No AST backend: the sniff cannot produce parse facts, so it answers
      * inconclusive and the caller's project-root default decides (the

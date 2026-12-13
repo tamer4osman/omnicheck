@@ -60,6 +60,12 @@ int oc_strbuf_appends(oc_strbuf *b, const char *s);
 int oc_strbuf_appendf(oc_strbuf *b, const char *fmt, ...);
 void oc_strbuf_destroy(oc_strbuf *b);
 
+/* Appends `s` as a fully escaped JSON string literal (quote, backslash,
+ * short escapes, \uXXXX for other control bytes; the canonical escaper
+ * shared by every report/protocol writer). Returns 1 on success, 0 on
+ * OOM. NULL `s` is the empty string. */
+int oc_strbuf_append_json_string(oc_strbuf *b, const char *s);
+
 #ifdef __cplusplus
 }
 #endif

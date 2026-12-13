@@ -30,6 +30,8 @@ static uint64_t fingerprint_fields(const char *const *fields, size_t n) {
     return h;
 }
 
+/* Folds rule id, file, anchor and the normalized snippet (when present) into the finding's stable
+ * 64-bit fingerprint. */
 uint64_t oc_fingerprint_u64(const char *rule_id, const char *file, const char *anchor,
                             const char *normalized_snippet) {
     const char *fields[4] = {rule_id, file, anchor, normalized_snippet};
@@ -38,6 +40,7 @@ uint64_t oc_fingerprint_u64(const char *rule_id, const char *file, const char *a
     return fingerprint_fields(fields, n);
 }
 
+/* Renders a fingerprint as 16 lowercase hex digits. */
 void oc_fingerprint_hex(uint64_t h, char out[OC_FINGERPRINT_HEX_LEN + 1]) {
     static const char hexdig[] = "0123456789abcdef";
     for (int i = 0; i < 8; i++) {
@@ -48,6 +51,7 @@ void oc_fingerprint_hex(uint64_t h, char out[OC_FINGERPRINT_HEX_LEN + 1]) {
     out[OC_FINGERPRINT_HEX_LEN] = '\0';
 }
 
+/* Normalizes snippet text for fingerprinting: whitespace runs fold to single spaces. */
 void oc_fingerprint_normalize(const char *text, char *out, size_t out_cap) {
     if (out_cap == 0)
         return;

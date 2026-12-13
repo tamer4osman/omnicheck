@@ -1499,7 +1499,7 @@ static int cli_cmd_diff(const cli_state *cs, oc_status *st) {
 static int cli_cmd_gate(cli_state *cs, oc_status *st) {
     if (cs->n_paths == 0 &&
         !push_path(&cs->paths, &cs->n_paths, &cs->paths_cap, cs->default_path)) {
-        fprintf(stderr, MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT);
+        fputs(MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT, stderr);
         return 2;
     }
     oc_scan_options sopt;
@@ -1520,7 +1520,7 @@ static int cli_cmd_gate(cli_state *cs, oc_status *st) {
 static int cli_cmd_mutate(cli_state *cs, oc_status *st) {
     if (cs->n_paths == 0 &&
         !push_path(&cs->paths, &cs->n_paths, &cs->paths_cap, cs->default_path)) {
-        fprintf(stderr, MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT);
+        fputs(MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT, stderr);
         return 2;
     }
     oc_mutate_options mopt;
@@ -1555,7 +1555,7 @@ static int cli_push_default_path(cli_state *cs, const char *cmd) {
         /* gate reaches the default path like check (its roots ARE the
          * scan roots) */
         if (!push_path(&cs->paths, &cs->n_paths, &cs->paths_cap, cs->default_path)) {
-            fprintf(stderr, MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT);
+            fputs(MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT, stderr);
             return 2;
         }
     }
@@ -1598,7 +1598,7 @@ static int cli_cmd_baseline(cli_state *cs, oc_status *st) {
     }
     if (cs->n_paths == 0 &&
         !push_path(&cs->paths, &cs->n_paths, &cs->paths_cap, cs->default_path)) {
-        fprintf(stderr, MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT);
+        fputs(MSG_OMNICHECK_OUT_MEMORY_RECORDING_DEFAULT, stderr);
         return 2;
     }
     cs->opt.paths = cs->paths;

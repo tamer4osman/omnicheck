@@ -14,8 +14,18 @@ static oc_code run_dep_vuln(const oc_pass_ctx *ctx, oc_status *st) {
     if (!ctx->manifest || !ctx->osv)
         return OC_OK;
     const oc_manifest *m = ctx->manifest;
+    /* SPRINT-27 declared-name widening: package.json / composer.json
+     * rows now carry EVERY declared name (ranges included, pinned=0).
+     * OC009 keeps its exact-pin filter for those two kinds -- an
+     * unpinned range is invisible to the OSV match exactly as before
+     * the widening (byte-identical output). The other manifests'
+     * unpinned rows keep their long-standing warn semantics
+     * (requirements.txt / Cargo.toml / Gemfile: "unpinned = warn"). */
+    int widened_kind = m->kind == OC_MANIFEST_PACKAGE_JSON || m->kind == OC_MANIFEST_COMPOSER_JSON;
     for (size_t i = 0; i < m->n_deps; i++) {
         const oc_dep *d = &m->deps[i];
+        if (widened_kind && !d->pinned)
+            continue; /* a range names many versions: never guessed */
         int v = oc_osv_match(ctx->osv, d->name, d->version, m->eco);
         const char *sev_str = "warn";
         oc_severity sev = OC_SEV_WARN;

@@ -14,6 +14,40 @@
 
 #include "oc/coverage.h"
 
+/* (SPRINT-26) shared with complexity.c: the function-finding tail used
+ * by the OC004 and OC007 emitters (spec fill + push, WARN severity, the
+ * function's decl anchor and def span). */
+oc_code oc_pass_emit_function_finding(const oc_pass_ctx *ctx, oc_status *st, const oc_node *file,
+                                      const oc_node *n, const char *rule_id, const char *rule_name,
+                                      const char *msg);
+
+/* Evaluates one function node against coverage-composed CRAP and emits
+ * the OC007 finding when it exceeds the threshold; unmeasured, empty
+ * or cheap functions return silently, exactly as the scan loop's
+ * guards did before the split. (SPRINT-26) */
+static oc_code crap_check_node(const oc_pass_ctx *ctx, oc_status *st, const oc_node *file,
+                               const oc_node *n, long long max_crap) {
+    size_t anchors = 0, covered = 0;
+    if (!oc_coverage_lookup(ctx->coverage, n->path, n->def_start_line, n->def_end_line, &anchors,
+                            &covered))
+        return OC_OK; /* unmeasured: out of scope, honestly */
+    if (anchors == 0)
+        return OC_OK; /* empty body: not measurable */
+    size_t pct = covered * 100 / anchors;
+    size_t crap = n->complexity * n->complexity * (100 - pct) / 100 + n->complexity;
+    if ((long long)crap <= max_crap)
+        return OC_OK;
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "Function '%s' CRAP=%zu (complexity %zu, "
+                                 "coverage %zu%% = %zu/%zu anchors; threshold %lld)",
+                                 n->name, crap, n->complexity, pct, covered, anchors, max_crap);
+    if (!msg) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
+        return OC_ERR_ALLOC;
+    }
+    return oc_pass_emit_function_finding(ctx, st, file, n, "OC007", "crap-hotspot", msg);
+}
+
 static oc_code run_crap_hotspot(const oc_pass_ctx *ctx, oc_status *st) {
     if (!ctx->coverage)
         return OC_OK; /* no coverage composed: OC004 carries the proxy */
@@ -28,39 +62,9 @@ static oc_code run_crap_hotspot(const oc_pass_ctx *ctx, oc_status *st) {
             continue;
         if (n->complexity == 0)
             continue; /* not computed: never guess */
-        size_t anchors = 0, covered = 0;
-        if (!oc_coverage_lookup(ctx->coverage, n->path, n->def_start_line, n->def_end_line,
-                                &anchors, &covered))
-            continue; /* unmeasured: out of scope, honestly */
-        if (anchors == 0)
-            continue; /* empty body: not measurable */
-        size_t pct = covered * 100 / anchors;
-        size_t crap = n->complexity * n->complexity * (100 - pct) / 100 + n->complexity;
-        if ((long long)crap <= max_crap)
-            continue;
-        char *msg = oc_arena_sprintf(ctx->arena,
-                                     "Function '%s' CRAP=%zu (complexity %zu, "
-                                     "coverage %zu%% = %zu/%zu anchors; threshold %lld)",
-                                     n->name, crap, n->complexity, pct, covered, anchors, max_crap);
-        if (!msg) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
-            return OC_ERR_ALLOC;
-        }
-        oc_finding_spec spec;
-        memset(&spec, 0, sizeof(spec));
-        spec.rule_id = "OC007";
-        spec.rule_name = "crap-hotspot";
-        spec.severity = OC_SEV_WARN;
-        spec.file = file->path;
-        spec.line = n->decl_line;
-        spec.col = 1;
-        spec.end_line = n->def_end_line;
-        spec.symbol = n->name;
-        spec.message = msg;
-        if (!oc_findings_push(ctx->out, ctx->arena, &spec)) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory appending finding");
-            return OC_ERR_ALLOC;
-        }
+        oc_code rc = crap_check_node(ctx, st, file, n, max_crap);
+        if (rc != OC_OK)
+            return rc;
     }
     oc_status_clear(st);
     return OC_OK;

@@ -12,6 +12,36 @@
 
 #include "oc/surface.h"
 
+/* Formats and pushes one OC005 finding for an unused export record
+ * (line and symbol come from the export, file from the pass). (SPRINT-26) */
+static oc_code emit_unused_export(const oc_pass_ctx *ctx, oc_status *st, const oc_node *file,
+                                  const oc_export_rec *e) {
+    char *msg = oc_arena_sprintf(ctx->arena,
+                                 "Export '%s' is never imported by any analyzed "
+                                 "file (module surface is a lower bound)",
+                                 e->name);
+    if (!msg) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
+        return OC_ERR_ALLOC;
+    }
+    oc_finding_spec spec;
+    memset(&spec, 0, sizeof(spec));
+    spec.rule_id = "OC005";
+    spec.rule_name = "unused-export";
+    spec.severity = OC_SEV_WARN;
+    spec.file = file->path;
+    spec.line = e->line;
+    spec.col = 1;
+    spec.end_line = e->line;
+    spec.symbol = e->name;
+    spec.message = msg;
+    if (!oc_findings_push(ctx->out, ctx->arena, &spec)) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory appending finding");
+        return OC_ERR_ALLOC;
+    }
+    return OC_OK;
+}
+
 static oc_code run_unused_export(const oc_pass_ctx *ctx, oc_status *st) {
     if (!ctx->surface)
         return OC_OK; /* no surface state: pass stays silent, never guesses */
@@ -29,29 +59,9 @@ static oc_code run_unused_export(const oc_pass_ctx *ctx, oc_status *st) {
             continue;
         if (e->used)
             continue;
-        char *msg = oc_arena_sprintf(ctx->arena,
-                                     "Export '%s' is never imported by any analyzed "
-                                     "file (module surface is a lower bound)",
-                                     e->name);
-        if (!msg) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory formatting finding");
-            return OC_ERR_ALLOC;
-        }
-        oc_finding_spec spec;
-        memset(&spec, 0, sizeof(spec));
-        spec.rule_id = "OC005";
-        spec.rule_name = "unused-export";
-        spec.severity = OC_SEV_WARN;
-        spec.file = file->path;
-        spec.line = e->line;
-        spec.col = 1;
-        spec.end_line = e->line;
-        spec.symbol = e->name;
-        spec.message = msg;
-        if (!oc_findings_push(ctx->out, ctx->arena, &spec)) {
-            oc_status_set(st, OC_ERR_ALLOC, "out of memory appending finding");
-            return OC_ERR_ALLOC;
-        }
+        oc_code rc = emit_unused_export(ctx, st, file, e);
+        if (rc != OC_OK)
+            return rc;
     }
     oc_status_clear(st);
     return OC_OK;

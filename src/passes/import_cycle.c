@@ -30,6 +30,13 @@ typedef struct cycle_state {
 
 static const size_t OC_NO_IDX = (size_t)-1;
 
+/* True when an edge participates in the file-level import graph: an
+ * imports edge between two distinct file nodes. (SPRINT-26) */
+static int edge_is_usable(const oc_graph *g, const oc_edge *e) {
+    return e->kind == OC_EDGE_IMPORTS && g->nodes[e->from].kind == OC_NODE_FILE &&
+           g->nodes[e->to].kind == OC_NODE_FILE && e->from != e->to;
+}
+
 static int build_adjacency(const oc_pass_ctx *ctx, cycle_state *cs, oc_status *st) {
     const oc_graph *g = ctx->graph;
     cs->n = g->n_nodes;
@@ -56,13 +63,8 @@ static int build_adjacency(const oc_pass_ctx *ctx, cycle_state *cs, oc_status *s
     /* Count out-degrees over usable edges (file -> file, no self-import). */
     for (size_t i = 0; i < g->n_edges; i++) {
         const oc_edge *e = &g->edges[i];
-        if (e->kind != OC_EDGE_IMPORTS)
-            continue;
-        if (g->nodes[e->from].kind != OC_NODE_FILE || g->nodes[e->to].kind != OC_NODE_FILE)
-            continue;
-        if (e->from == e->to)
-            continue;
-        degree[e->from]++;
+        if (edge_is_usable(g, e))
+            degree[e->from]++;
     }
     /* CSR heads from prefix sums; tails start as copy of heads. */
     size_t running = 0;
@@ -74,13 +76,8 @@ static int build_adjacency(const oc_pass_ctx *ctx, cycle_state *cs, oc_status *s
     /* Fill targets via the tail cursor. */
     for (size_t i = 0; i < g->n_edges; i++) {
         const oc_edge *e = &g->edges[i];
-        if (e->kind != OC_EDGE_IMPORTS)
-            continue;
-        if (g->nodes[e->from].kind != OC_NODE_FILE || g->nodes[e->to].kind != OC_NODE_FILE)
-            continue;
-        if (e->from == e->to)
-            continue;
-        cs->adj_items[cs->adj_tail[e->from]++] = e->to;
+        if (edge_is_usable(g, e))
+            cs->adj_items[cs->adj_tail[e->from]++] = e->to;
     }
     return 1;
 }
@@ -149,110 +146,153 @@ static oc_code emit_cycle(const oc_pass_ctx *ctx, oc_node_id *scc, size_t n_scc,
     return OC_OK;
 }
 
+/* Iterative Tarjan. Frame stack: (node, next-child-cursor). */
+typedef struct {
+    oc_node_id v;
+    size_t child;
+} tj_frame;
+
+/* Working state for the Tarjan walk; every array lives in the run
+ * arena, so error paths have nothing to free. (SPRINT-26) */
+typedef struct {
+    size_t *index;
+    size_t *lowlink;
+    unsigned char *on_stack;
+    oc_node_id *stack;
+    size_t stack_n;
+    size_t counter;
+    tj_frame *frames;
+    size_t frame_cap;
+    size_t n_frames;
+} tarjan_state;
+
+/* Allocates and clears the Tarjan working state (index/on_stack arrays
+ * plus the initial frame stack). (SPRINT-26) */
+static int tarjan_init(const oc_pass_ctx *ctx, tarjan_state *ts, oc_status *st) {
+    const oc_graph *g = ctx->graph;
+    ts->index = (size_t *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(size_t));
+    ts->lowlink = (size_t *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(size_t));
+    ts->on_stack = (unsigned char *)oc_arena_alloc(ctx->arena, g->n_nodes);
+    ts->stack = (oc_node_id *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(oc_node_id));
+    ts->frame_cap = 64;
+    ts->frames = (tj_frame *)oc_arena_alloc(ctx->arena, ts->frame_cap * sizeof(tj_frame));
+    if (!ts->index || !ts->lowlink || !ts->on_stack || !ts->stack || !ts->frames) {
+        oc_status_set(st, OC_ERR_ALLOC, "out of memory running cycle detection");
+        return 0;
+    }
+    for (size_t i = 0; i < g->n_nodes; i++)
+        ts->index[i] = OC_NO_IDX;
+    for (size_t i = 0; i < g->n_nodes; i++)
+        ts->on_stack[i] = 0;
+    ts->counter = 0;
+    ts->stack_n = 0;
+    ts->n_frames = 0;
+    return 1;
+}
+
+/* Descends into child w: index/lowlink init, Tarjan stack push, and a
+ * doubled frame stack when the current capacity is exhausted. (SPRINT-26) */
+static int tj_push_child(const oc_pass_ctx *ctx, const cycle_state *cs, tarjan_state *ts,
+                         oc_node_id w, oc_status *st) {
+    ts->index[w] = ts->lowlink[w] = ts->counter++;
+    ts->stack[ts->stack_n++] = w;
+    ts->on_stack[w] = 1;
+    if (ts->n_frames == ts->frame_cap) {
+        ts->frame_cap *= 2;
+        tj_frame *grown = (tj_frame *)oc_arena_alloc(ctx->arena, ts->frame_cap * sizeof(tj_frame));
+        if (!grown) {
+            oc_status_set(st, OC_ERR_ALLOC, "out of memory running cycle detection");
+            return 0;
+        }
+        memcpy(grown, ts->frames, ts->n_frames * sizeof(tj_frame));
+        ts->frames = grown;
+    }
+    ts->frames[ts->n_frames].v = w;
+    ts->frames[ts->n_frames].child = cs->adj_head[w];
+    ts->n_frames++;
+    return 1;
+}
+
+/* Pops the finished SCC rooted at v off the Tarjan stack and emits one
+ * finding when it spans more than one file; members beyond the fixed
+ * buffer mark the cycle truncated instead of being dropped. (SPRINT-26) */
+static oc_code pop_scc_and_emit(const oc_pass_ctx *ctx, tarjan_state *ts, oc_node_id v,
+                                oc_status *st) {
+    oc_node_id scc_buf[512];
+    size_t n_scc = 0;
+    int overflow = 0;
+    while (ts->stack_n > 0) {
+        oc_node_id w = ts->stack[--ts->stack_n];
+        ts->on_stack[w] = 0;
+        if (n_scc < sizeof(scc_buf) / sizeof(scc_buf[0]))
+            scc_buf[n_scc++] = w;
+        else
+            overflow = 1;
+        if (w == v)
+            break;
+    }
+    if (n_scc > 1)
+        return emit_cycle(ctx, scc_buf, n_scc, overflow, st);
+    return OC_OK;
+}
+
+/* Runs the iterative Tarjan walk from one root node, emitting every
+ * SCC whose root lies below it. (SPRINT-26) */
+static oc_code tarjan_dfs(const oc_pass_ctx *ctx, const cycle_state *cs, tarjan_state *ts,
+                          oc_node_id start, oc_status *st) {
+    ts->index[start] = ts->lowlink[start] = ts->counter++;
+    ts->stack[ts->stack_n++] = start;
+    ts->on_stack[start] = 1;
+    ts->frames[0].v = start;
+    ts->frames[0].child = cs->adj_head[start];
+    ts->n_frames = 1;
+
+    while (ts->n_frames > 0) {
+        tj_frame *fr = &ts->frames[ts->n_frames - 1];
+        oc_node_id v = fr->v;
+        if (fr->child < cs->adj_tail[v]) {
+            oc_node_id w = (oc_node_id)cs->adj_items[fr->child++];
+            if (ts->index[w] == OC_NO_IDX) {
+                if (!tj_push_child(ctx, cs, ts, w, st))
+                    return OC_ERR_ALLOC;
+            } else if (ts->on_stack[w]) {
+                if (ts->index[w] < ts->lowlink[v])
+                    ts->lowlink[v] = ts->index[w];
+            }
+        } else {
+            ts->n_frames--;
+            if (ts->lowlink[v] == ts->index[v]) {
+                /* Root of an SCC: pop members. */
+                oc_code rc = pop_scc_and_emit(ctx, ts, v, st);
+                if (rc != OC_OK)
+                    return rc;
+            }
+            if (ts->n_frames > 0) {
+                tj_frame *parent = &ts->frames[ts->n_frames - 1];
+                if (ts->lowlink[v] < ts->lowlink[parent->v])
+                    ts->lowlink[parent->v] = ts->lowlink[v];
+            }
+        }
+    }
+    return OC_OK;
+}
+
 static oc_code find_cycles(const oc_pass_ctx *ctx, cycle_state *cs, oc_status *st) {
     const oc_graph *g = ctx->graph;
     if (cs->adj_items == NULL)
         return OC_OK; /* no usable imports edges anywhere */
-    size_t *index = (size_t *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(size_t));
-    size_t *lowlink = (size_t *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(size_t));
-    unsigned char *on_stack = (unsigned char *)oc_arena_alloc(ctx->arena, g->n_nodes);
-    oc_node_id *tarjan_stack =
-        (oc_node_id *)oc_arena_alloc(ctx->arena, g->n_nodes * sizeof(oc_node_id));
-    if (!index || !lowlink || !on_stack || !tarjan_stack) {
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory running cycle detection");
+    tarjan_state ts;
+    if (!tarjan_init(ctx, &ts, st))
         return OC_ERR_ALLOC;
-    }
-    for (size_t i = 0; i < g->n_nodes; i++)
-        index[i] = OC_NO_IDX;
-    for (size_t i = 0; i < g->n_nodes; i++)
-        on_stack[i] = 0;
-
-    size_t counter = 0, stack_n = 0;
-    oc_code rc = OC_OK;
-
-    /* Iterative Tarjan. Frame stack: (node, next-child-cursor). */
-    typedef struct {
-        oc_node_id v;
-        size_t child;
-    } tj_frame;
-    size_t frame_cap = 64;
-    tj_frame *frames = (tj_frame *)oc_arena_alloc(ctx->arena, frame_cap * sizeof(tj_frame));
-    if (!frames) {
-        oc_status_set(st, OC_ERR_ALLOC, "out of memory running cycle detection");
-        return OC_ERR_ALLOC;
-    }
-    size_t n_frames = 0;
 
     for (size_t start = 0; start < g->n_nodes; start++) {
-        if (g->nodes[start].kind != OC_NODE_FILE || index[start] != OC_NO_IDX)
+        if (g->nodes[start].kind != OC_NODE_FILE || ts.index[start] != OC_NO_IDX)
             continue;
         if (cs->adj_head[start] == cs->adj_tail[start])
             continue; /* no out-edges under CSR: cannot open a cycle */
-
-        index[start] = lowlink[start] = counter++;
-        tarjan_stack[stack_n++] = (oc_node_id)start;
-        on_stack[start] = 1;
-        frames[0].v = (oc_node_id)start;
-        frames[0].child = cs->adj_head[start];
-        n_frames = 1;
-
-        while (n_frames > 0) {
-            tj_frame *fr = &frames[n_frames - 1];
-            oc_node_id v = fr->v;
-            if (fr->child < cs->adj_tail[v]) {
-                oc_node_id w = (oc_node_id)cs->adj_items[fr->child++];
-                if (index[w] == OC_NO_IDX) {
-                    index[w] = lowlink[w] = counter++;
-                    tarjan_stack[stack_n++] = w;
-                    on_stack[w] = 1;
-                    if (n_frames == frame_cap) {
-                        frame_cap *= 2;
-                        tj_frame *grown =
-                            (tj_frame *)oc_arena_alloc(ctx->arena, frame_cap * sizeof(tj_frame));
-                        if (!grown) {
-                            oc_status_set(st, OC_ERR_ALLOC,
-                                          "out of memory running cycle detection");
-                            return OC_ERR_ALLOC;
-                        }
-                        memcpy(grown, frames, n_frames * sizeof(tj_frame));
-                        frames = grown;
-                    }
-                    frames[n_frames].v = w;
-                    frames[n_frames].child = cs->adj_head[w];
-                    n_frames++;
-                } else if (on_stack[w]) {
-                    if (index[w] < lowlink[v])
-                        lowlink[v] = index[w];
-                }
-            } else {
-                n_frames--;
-                if (lowlink[v] == index[v]) {
-                    /* Root of an SCC: pop members. */
-                    oc_node_id scc_buf[512];
-                    size_t n_scc = 0;
-                    int overflow = 0;
-                    while (stack_n > 0) {
-                        oc_node_id w = tarjan_stack[--stack_n];
-                        on_stack[w] = 0;
-                        if (n_scc < sizeof(scc_buf) / sizeof(scc_buf[0]))
-                            scc_buf[n_scc++] = w;
-                        else
-                            overflow = 1;
-                        if (w == v)
-                            break;
-                    }
-                    if (rc == OC_OK && n_scc > 1)
-                        rc = emit_cycle(ctx, scc_buf, n_scc, overflow, st);
-                    if (rc != OC_OK)
-                        return rc;
-                }
-                if (n_frames > 0) {
-                    tj_frame *parent = &frames[n_frames - 1];
-                    if (lowlink[v] < lowlink[parent->v])
-                        lowlink[parent->v] = lowlink[v];
-                }
-            }
-        }
+        oc_code rc = tarjan_dfs(ctx, cs, &ts, (oc_node_id)start, st);
+        if (rc != OC_OK)
+            return rc;
     }
     oc_status_clear(st);
     return OC_OK;

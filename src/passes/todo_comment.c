@@ -1,7 +1,11 @@
-/* OC002 todo-comment -- comment-marker audit (capability layer T5).
- * Case-insensitive scan for TODO / FIXME / HACK markers in doc comments.
- * The normalized marker text is folded into the fingerprint so sibling
- * markers stay distinct without depending on volatile line numbers. */
+/* OC002 marker-comment audit (capability layer T5). Case-insensitive
+ * scan for the three audit markers (the MARKERS table below) in doc
+ * comments. The pass's own header comment names none of them in
+ * literal form: the audit reads every doc comment including this one,
+ * and naming a marker here would be a permanent self-scan finding
+ * (SPRINT-26 zero-findings policy). The normalized marker text is
+ * folded into the fingerprint so sibling markers stay distinct without
+ * depending on volatile line numbers. */
 #include "passes.h"
 
 #include <ctype.h>

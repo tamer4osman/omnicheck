@@ -65,14 +65,15 @@
 
 ## Published artifacts
 
-The committed report and artifact names are contracts. The shipped set is
+The committed report and artifact names are contracts. The top-level set is
 `omnicheck.report/v0`, `omnicheck.pack/v0`, `omnicheck.compat_report/v1`,
 `omnicheck.mutation_report/v0`, `omnicheck.mutation_cache/v0`,
 `omnicheck.osv_snapshot/v0`, `omnicheck.reportdiff/v0`,
 `omnicheck.spine/v0`, `omnicheck.roadmap/v0`, `omnicheck.churn/v0`,
 `omnicheck.evidence/v0`, `omnicheck.config/v0`, `omnicheck.baseline/v0`
-and `omnicheck.rulecard/v0`. The producing command and purpose of each are
-in [CLI_REFERENCE.md](CLI_REFERENCE.md#published-artifacts-and-schemas).
+and `omnicheck.rulecard/v0`. The producing command and purpose of each,
+including the nested receipt and store documents, are in
+[CLI_REFERENCE.md](CLI_REFERENCE.md#published-artifacts-and-schemas).
 
 ## Rule registry (41 analyses)
 

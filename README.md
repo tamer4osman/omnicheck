@@ -279,13 +279,9 @@ All first-party numbers are **derived from the tree** by
 | --- | ---: | ---: |
 | **Total first-party** | **249** | **85,334** |
 
-The shipped surface also includes 17 CLI command entry points and 14
-published `omnicheck.*` schemas
-([full table](docs/CLI_REFERENCE.md#published-artifacts-and-schemas)). The
-component breakdown, external boundary
-(tree-sitter runtime, 14 grammar trees, the OmniDecide kernel) and the 13
-pinned validation corpora are in
-[docs/PROJECT_STATS.md](docs/PROJECT_STATS.md).
+The component breakdown, headline counts, external boundary (tree-sitter
+runtime, 14 grammar trees, the OmniDecide kernel) and the 13 pinned
+validation corpora are in [docs/PROJECT_STATS.md](docs/PROJECT_STATS.md).
 
 ---
 

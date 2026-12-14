@@ -344,23 +344,23 @@ in [The external boundary](#the-external-boundary).
 
 | Component | Files | Lines of code |
 | --- | ---: | ---: |
-| `src/` implementation (excl. passes) | 49 | 37,496 |
-| `src/passes/` built-in rules (41) | 41 | 4,791 |
+| `src/` implementation (excl. passes) | 49 | 37,499 |
+| `src/passes/` built-in rules (41) | 41 | 4,796 |
 | `include/oc/` public C11 API | 40 | 3,425 |
 | `tools/` provider, auditor, mock | 4 | 1,076 |
-| `tests/` suites (fixtures excluded) | 49 | 21,688 |
+| `tests/` suites (fixtures excluded) | 49 | 21,697 |
 | `scripts/` acceptance + packaging + screenshot pipeline | 48 | 15,832 |
 | `packs/` declarative language packs (15) | 15 | 815 |
 | `templates/` CI gate templates | 3 | 194 |
-| **Total first-party** | **249** | **85,317** |
+| **Total first-party** | **249** | **85,334** |
 
 ```mermaid
-pie title OmniCheck first-party code distribution (85,317 LOC)
-    "src implementation" : 37496
+pie title OmniCheck first-party code distribution (85,334 LOC)
+    "src implementation" : 37499
     "public API headers" : 3425
-    "analysis passes (41 rules)" : 4791
+    "analysis passes (41 rules)" : 4796
     "tools: provider, auditor, mock" : 1076
-    "test suites" : 21688
+    "test suites" : 21697
     "acceptance + packaging scripts" : 15832
     "declarative language packs" : 815
     "CI gate templates" : 194

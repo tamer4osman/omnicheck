@@ -255,7 +255,7 @@ per-pack exclusions are:
 
 | Rule | Disabled in | Why |
 | --- | --- | --- |
-| OC012 / OC013 | c, cpp, csharp, go, java, kotlin, python, scala, swift | No honest manifest mapping in v1; the dependency pair ships for ts-js, rust, ruby and php |
+| OC012 / OC013 | c, cpp, csharp, go, java, kotlin, python, scala, swift, tsx, typescript | No honest manifest mapping in v1; the dependency pair ships for ts-js, rust, ruby and php |
 | OC017 | kotlin, python, ruby, rust, scala, swift | Walrus/idiom/compile-error shapes cannot express the construct safely |
 | OC020 | csharp, go, kotlin, ruby, rust, scala, swift | The pack's syntax table carries no `paramlist` kind |
 | OC031 | kotlin, swift | The grammar names no alternative field |

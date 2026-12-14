@@ -565,11 +565,11 @@ is each `packs/<id>/pack.json` `enabled_passes` array.
 
 | Rule | Packs where it is disabled | Why (documented boundary) |
 | --- | --- | --- |
-| OC012 / OC013 | c, cpp, csharp, go, java, kotlin, python, scala, swift | No honest manifest mapping in v1 (the dependency pair ships only for ts-js, rust, ruby, php) |
+| OC012 / OC013 | c, cpp, csharp, go, java, kotlin, python, scala, swift, tsx, typescript | No honest manifest mapping in v1 (the dependency pair ships only for ts-js, rust, ruby, php) |
 | OC017 | kotlin, python, ruby, rust, scala, swift | Walrus/idiom/compile-error shapes cannot express the construct safely |
 | OC020 | csharp, go, kotlin, ruby, rust, scala, swift | The pack's syntax table carries no `paramlist` kind; the table absence is the contract |
 | OC031 | kotlin, swift | The grammar names no alternative field |
-| OC032 | kotlin, python, ruby, rust, scala, swift | `while`/`match`/`case`/`when` default semantics differ from the C-family switch; deferred, not guessed |
+| OC032 | kotlin, python, ruby, rust, scala, swift | `match`/`case`/`when` default semantics differ from the C-family switch; deferred, not guessed |
 | OC034 | c, cpp, php, python, ruby | Reused loop-index idiom (c/cpp); nested-block assignment rebinds, no block scoping (php/python/ruby) |
 | OC035 | c, cpp, ruby | X-macro re-include boundary (c/cpp); require is a call, no named import kind (ruby) |
 | OC039 | go, kotlin, python, ruby, rust, scala, swift | Explicit `fallthrough` statement (go); match/case/when/switch-entry defaults differ (the other six) |

@@ -63,7 +63,18 @@
 | jsonrpc | `jsonrpc.c` | JSON-RPC 2.0 reply envelope (id/result/error) shared by the MCP line sink and the LSP Content-Length sink; the transports keep only their frame sinks (SPRINT-26) |
 | cli | `src/cli/main.c` | check / graph / packs / lsp / mcp / compat / diff / gate / brain / pin / replay / suppress / roadmap / explain / init / baseline / mutate commands |
 
-## Rule registry (24 analyses)
+## Published artifacts
+
+The committed report and artifact names are contracts. The shipped set is
+`omnicheck.report/v0`, `omnicheck.pack/v0`, `omnicheck.compat_report/v1`,
+`omnicheck.mutation_report/v0`, `omnicheck.mutation_cache/v0`,
+`omnicheck.osv_snapshot/v0`, `omnicheck.reportdiff/v0`,
+`omnicheck.spine/v0`, `omnicheck.roadmap/v0`, `omnicheck.churn/v0`,
+`omnicheck.evidence/v0`, `omnicheck.config/v0`, `omnicheck.baseline/v0`
+and `omnicheck.rulecard/v0`. The producing command and purpose of each are
+in [CLI_REFERENCE.md](CLI_REFERENCE.md#published-artifacts-and-schemas).
+
+## Rule registry (41 analyses)
 
 The shipped rule set, exactly as registered by `src/passes/*.c`
 (`scripts/audit_docs.py` derives this table from the code and fails the

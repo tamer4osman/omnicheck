@@ -447,63 +447,63 @@
    "id": "omnicheck.baseline/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.churn/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.compat_report/v1",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.config/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.evidence/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.mutation_cache/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.mutation_report/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.osv_snapshot/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.pack/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
@@ -513,7 +513,7 @@
    "readme": true
   },
   {
-   "architecture": false,
+   "architecture": true,
    "id": "omnicheck.reportdiff/v0",
    "kind": "schema",
    "pass": true,
@@ -524,17 +524,17 @@
    "id": "omnicheck.roadmap/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
    "architecture": true,
    "id": "omnicheck.rulecard/v0",
    "kind": "schema",
    "pass": true,
-   "readme": true
+   "readme": false
   },
   {
-   "architecture": false,
+   "architecture": true,
    "id": "omnicheck.spine/v0",
    "kind": "schema",
    "pass": true,

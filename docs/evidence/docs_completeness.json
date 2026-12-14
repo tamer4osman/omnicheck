@@ -482,14 +482,14 @@
    "id": "omnicheck.mutation_cache/v0",
    "kind": "schema",
    "pass": true,
-   "readme": false
+   "readme": true
   },
   {
    "architecture": true,
    "id": "omnicheck.mutation_report/v0",
    "kind": "schema",
    "pass": true,
-   "readme": false
+   "readme": true
   },
   {
    "architecture": true,

@@ -1,9 +1,5 @@
 # OmniCheck
 
-<!-- Meta tags for SEO -->
-<meta name="description" content="OmniCheck - Deterministic multi-language static analysis engine in C11. Byte-stable reports, 15 languages, 41 rules. No AI in the judgment path; AI-assisted development. Reproducible builds.">
-<meta name="keywords" content="static analysis, linter, deterministic, byte-stable, multi-language, C11, tree-sitter, open source, CI/CD, security, code quality, ai-assisted development">
-
 **A deterministic, multi-language static-analysis engine in C11.**
 
 ![version](https://img.shields.io/badge/version-0.7.0-blue)
@@ -82,7 +78,7 @@ Language support is **registered, not trained**: declarative language packs
 bind file types to tree-sitter grammars and select which analysis passes run.
 Analysis is graph traversal; output is a JSON report.
 
-```
+```text
 packs → discover → parse → resolve → analyze → (triage) → sort → report
 ```
 
@@ -94,10 +90,9 @@ are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Screenshots
 
-<p align="center">
-<img src="docs/screenshots/oc-check-human.png" alt="oc check human report on the examples corpus" width="760">
-<br><em><code>oc check</code> — the deterministic human report: grouped rule sections, stable <code>fp=</code> fingerprints, and the <code>packs:</code> line listing all fifteen registered languages.</em>
-</p>
+![oc check human report on the examples corpus](docs/screenshots/oc-check-human.png)
+
+*`oc check` — the deterministic human report: grouped rule sections, stable `fp=` fingerprints, and the `packs:` line listing all fifteen registered languages.*
 
 The full gallery — triage, CRAP leaderboard, supply chain, compat gate and
 the 15-language matrix — plus the byte-exact capture pipeline, is in
@@ -141,7 +136,7 @@ are loaded globally, only matching files are analyzed):
 
 Deterministic demo output (abridged):
 
-```
+```text
 info  OC002 examples/js/demo.js:6   [23ad6b9b...] TODO marker in comment: ...
 warn  OC001 examples/js/demo.js:11  [18a5ee20...] Function 'processOrder' spans 74 lines (threshold 60)
 ...

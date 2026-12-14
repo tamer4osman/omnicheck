@@ -250,6 +250,8 @@ Exit codes: `0` / `2`.
 
 The rule cards (`omnicheck.rulecard/v0`): the pinned WHAT / WHY / HOW-TO-FIX
 prose for every registered rule, human and JSON renders, byte-deterministic.
+When the budget itself is the wrong part of a finding, the card names the
+policy key that owns it.
 
 ```sh
 oc explain OC001

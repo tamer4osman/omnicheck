@@ -181,7 +181,8 @@ node npm/bin/oc-shim.js --version
 Every finding answers "why?" on the CLI: `oc explain OC001` renders the rule
 card (what it detects, why it matters, how to fix it). Each workflow — plus
 every option, config key, preset, environment variable and schema — is
-documented in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
+documented in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md); the triage
+protocol and guardrails are in [docs/OMNIDECIDE.md](docs/OMNIDECIDE.md).
 
 ---
 

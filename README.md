@@ -288,10 +288,11 @@ validation corpora are in [docs/PROJECT_STATS.md](docs/PROJECT_STATS.md).
 ## Verification and evidence
 
 The quality claim is **re-runnable evidence**, not a badge. CI builds the
-gcc, clang and macOS cells with `-Werror`, runs the full ctest suite under
-ASan+UBSan+LSan, self-scans `src include` at **0 errors, 0 warnings, 0 parse
-errors**, and runs the docs and determinism audits. Each milestone gate ships
-a committed evidence bundle.
+Ubuntu gcc, Ubuntu clang and macOS clang cells with `-Werror`, runs the full
+ctest suite, and re-runs it under ASan+UBSan+LSan; the self-scan holds
+`src include` at **0 errors, 0 warnings, 0 parse errors**. The docs audit,
+the determinism audit and each milestone gate's evidence bundle are
+re-runnable scripts with committed verdicts.
 
 The build matrix, gate-day chain, acceptance harnesses, fuzz suite, kernel
 self-checks, validation corpora and milestone dates are in

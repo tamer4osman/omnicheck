@@ -25,9 +25,10 @@ executable, and the decision ledger built on top of it.
 
 ## The vendored kernel
 
-The OmniDecide-C kernel is vendored **unmodified** under
-`third_party/omnidecide/` (Apache-2.0, pinned by zip sha256 + per-file
-`VENDOR.sha256` manifest — see its `PROVENANCE.md`). The build compiles it
+The [OmniDecide-C kernel](https://github.com/tamer4osman/omnidecide-c) is
+vendored **unmodified** under `third_party/omnidecide/` (Apache-2.0, pinned
+by zip sha256 + per-file `VENDOR.sha256` manifest — see its
+`PROVENANCE.md`). The build compiles it
 as the upstream CMake target `omnidecide` and links exactly two first-party
 binaries against it:
 

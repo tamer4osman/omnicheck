@@ -50,6 +50,8 @@ You code in JavaScript, TypeScript, or Python? We parse them the same way—by t
 - **OC010**: Files declaring no license information  
 - **OC011**: Hard-coded credentials (AWS keys, PEM keys, GitHub tokens, etc.)
 
+These are the eleven rules the project launched with; the registry has since grown to **41 rules** (flow analysis like proven-null-deref and dead-store, dup-code, import/discipline rules and more). The complete OC001–OC041 table — every rule, severity and tunable — is documented under [The rule registry](#the-rule-registry) below.
+
 Each finding is paired with a stable fingerprint—like a unique ID that stays the same even if you move the code around. The optional triage layer can *show you the biggest issues first*, but it can't flip the verdict or invent problems. If the helper breaks, you still get the raw facts.
 
 ---

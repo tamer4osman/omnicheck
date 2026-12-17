@@ -5,21 +5,29 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
-    name: Build and test (${{ matrix.cc }})
+    name: Build and test (${{ matrix.os }}, ${{ matrix.cc }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, cc: gcc }
           - { os: ubuntu-latest, cc: clang }
-          - { os: macos-latest, cc: clang }
+          # macos-latest now targets macOS 26 arm64 runners, which are
+          # capacity-constrained; queued jobs were cancelled before ever
+          # being acquired ("job was not acquired by Runner of type hosted").
+          # macos-26-intel is the standard Intel macOS 26 image with the same
+          # clang toolchain and reliable availability.
+          - { os: macos-26-intel, cc: clang }
     runs-on: ${{ matrix.os }}
     env:
       CC: ${{ matrix.cc }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Vendor tree-sitter sources
@@ -35,7 +43,7 @@ jobs:
     name: Self-scan (zero error + zero warning gate)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Vendor tree-sitter sources
@@ -73,13 +81,17 @@ jobs:
               print(f"parse errors in {pe} file(s)")
           sys.exit(1 if (bad or pe) else 0)
           PY
+          if [ "$status" -ne 0 ]; then
+            echo "self-scan: oc check exited $status without a gated finding"
+            exit "$status"
+          fi
           echo "self-scan clean (exit $status)"
 
   sanitizers:
     name: Sanitizers (ASan+UBSan+LSan)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: ./scripts/vendor.sh
@@ -94,16 +106,15 @@ jobs:
 
   format:
     name: Format check
-    runs-on: ubuntu-latest
+    # Pinned to 26.04: its archive ships clang-format-19 natively, so no
+    # third-party LLVM apt repository is added to a newer Ubuntu release.
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install clang-format-19
         run: |
-          # Add LLVM apt repository for clang-format-19
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-          echo "deb http://apt.llvm.org/noble llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list
           sudo apt-get update
           sudo apt-get install -y clang-format-19
       - name: Check formatting
